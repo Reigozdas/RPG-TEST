@@ -1,0 +1,1070 @@
+/* ========================================================================
+   HABILIDADES · árvore de desbloqueios (somente visualização)
+   Tudo fica dentro de #habilidades para não afetar as outras páginas.
+   ======================================================================== */
+
+#habilidades {
+  --hab-safe-top: max(16px, env(safe-area-inset-top));
+}
+
+#habilidades .hab-root {
+  --luz-rgb: 120, 70, 255;
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  overflow: hidden;
+  background: #000;
+  color: #fff;
+  font-family: Arial, sans-serif;
+  overscroll-behavior: none;
+}
+#habilidades .hab-root *,
+#habilidades .hab-root *::before,
+#habilidades .hab-root *::after {
+  box-sizing: border-box;
+}
+#habilidades .hab-root [hidden] {
+  display: none !important;
+}
+
+/* ---------- Fundo: partículas e luz inferior ---------- */
+#habilidades .hab-particulas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  z-index: 0;
+}
+#habilidades .hab-root::after {
+  content: "";
+  position: absolute;
+  left: -200%;
+  bottom: -350px;
+  width: 500%;
+  height: 900px;
+  pointer-events: none;
+  z-index: 1;
+  background: radial-gradient(
+    ellipse at center,
+    rgba(var(--luz-rgb), 0.32) 0%,
+    rgba(var(--luz-rgb), 0.22) 25%,
+    rgba(var(--luz-rgb), 0.12) 45%,
+    transparent 72%
+  );
+  filter: blur(45px);
+  animation: habLuzFundo 9s ease-in-out infinite alternate;
+}
+@keyframes habLuzFundo {
+  0% {
+    transform: translateX(-15%) scaleY(0.9);
+    opacity: 0.65;
+  }
+  50% {
+    opacity: 0.9;
+  }
+  100% {
+    transform: translateX(15%) scaleY(1.1);
+    opacity: 1;
+  }
+}
+
+/* ---------- Área da árvore (zoom e arrasto) ---------- */
+#habilidades .hab-area {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 12000px;
+  height: 12000px;
+  transform-origin: 0 0;
+  will-change: transform;
+  cursor: grab;
+  touch-action: none;
+  overscroll-behavior: none;
+  user-select: none;
+  -webkit-user-select: none;
+  z-index: 2;
+}
+#habilidades .hab-area.arrastando {
+  cursor: grabbing;
+}
+#habilidades .hab-area > svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
+#habilidades .hab-vazio {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  display: grid;
+  place-items: center;
+  padding: 0 40px;
+  text-align: center;
+  font-size: 14px;
+  line-height: 1.6;
+  color: #8a8a9a;
+  pointer-events: none;
+}
+
+/* ---------- Conexões ---------- */
+#habilidades .linha {
+  fill: none;
+  stroke: transparent;
+  stroke-width: 4;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+  transition:
+    stroke 0.25s,
+    stroke-width 0.25s;
+}
+#habilidades .linha.desbloqueada {
+  stroke: #00aaff;
+  stroke-width: 6;
+  filter: drop-shadow(0 0 8px #00aaff);
+}
+
+/* ---------- Habilidades (nós) ---------- */
+#habilidades .circulo {
+  position: absolute;
+  width: 60px;
+  height: 60px;
+  border-radius: 50%;
+  clip-path: none;
+  border: 3px solid #777;
+  transform: translate(-50%, -50%);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  font-size: 12px;
+  cursor: pointer;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-user-drag: none;
+  touch-action: none;
+  z-index: 2;
+  transition:
+    border-color 0.2s,
+    box-shadow 0.2s;
+  --cor-hab: #777;
+  --fundo-hab: color-mix(in srgb, color-mix(in srgb, var(--cor-hab) 12%, #040408) 78%, transparent);
+  background: var(--fundo-hab);
+}
+#habilidades .circulo:hover {
+  transform: translate(-50%, -50%) scale(1.1);
+}
+#habilidades .circulo img {
+  width: 100%;
+  height: 100%;
+  border-radius: 50%;
+  object-fit: cover;
+  pointer-events: none;
+}
+
+/* Marcador: só um rótulo/imagem, sem interação */
+#habilidades .circulo.marcador {
+  cursor: default;
+  border: none !important;
+  box-shadow: none !important;
+  background: transparent;
+  overflow: visible;
+}
+#habilidades .circulo.marcador:hover {
+  transform: translate(-50%, -50%);
+}
+#habilidades .circulo.marcador img {
+  width: 100%;
+  height: 100%;
+  border-radius: 50%;
+  object-fit: cover;
+  border: none;
+  box-shadow: none;
+}
+#habilidades .circulo.marcador .marcadorNome {
+  position: absolute;
+  left: 50%;
+  bottom: calc(100% + 8px);
+  transform: translateX(-50%);
+  width: max-content;
+  max-width: 220px;
+  color: #fff;
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+  pointer-events: none;
+  text-shadow:
+    0 1px 4px #000,
+    0 0 8px #000;
+}
+
+/* Estados */
+#habilidades .circulo.desbloqueado {
+  border-color: #00aaff;
+  box-shadow:
+    0 0 10px #00aaff,
+    0 0 20px rgba(0, 170, 255, 0.45);
+  --cor-hab: #00aaff;
+  --fundo-hab: var(--cor-hab);
+}
+#habilidades .circulo.tagDestaque {
+  border-color: var(--tag-cor, #00aaff);
+  box-shadow: 0 0 15px var(--tag-cor, #00aaff);
+}
+#habilidades .circulo.desbloqueado.tagDestaque {
+  border-color: var(--tag-cor, #00aaff);
+  box-shadow:
+    0 0 10px var(--tag-cor, #00aaff),
+    0 0 20px color-mix(in srgb, var(--tag-cor, #00aaff) 45%, transparent);
+  --cor-hab: var(--tag-cor, #00aaff);
+}
+
+/* Prisma (hexágono) */
+#habilidades .circulo.marcador {
+  background: transparent;
+}
+#habilidades .circulo.prisma {
+  color: #777;
+  border: none;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none !important;
+}
+#habilidades .circulo.prisma.desbloqueado {
+  color: #00aaff;
+  filter: drop-shadow(0 0 6px currentColor) drop-shadow(0 0 14px rgba(0, 170, 255, 0.45));
+}
+#habilidades .circulo.prisma.desbloqueado.tagDestaque {
+  color: var(--tag-cor, #00aaff);
+  filter: drop-shadow(0 0 6px currentColor)
+    drop-shadow(0 0 14px color-mix(in srgb, var(--tag-cor, #00aaff) 45%, transparent));
+}
+#habilidades .circulo.prisma > span:not([class]) {
+  position: relative;
+  z-index: 1;
+  color: #fff;
+  text-shadow: 0 1px 3px #000;
+}
+#habilidades .circulo.prisma img {
+  position: relative;
+  width: 84%;
+  height: 84%;
+  border-radius: 0;
+  clip-path: polygon(50% 0, 93.3% 25%, 93.3% 75%, 50% 100%, 6.7% 75%, 6.7% 25%);
+}
+#habilidades .circulo > svg.prismaSvg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  overflow: visible;
+}
+#habilidades .prismaSvg .pContorno {
+  fill: var(--fundo-hab);
+  stroke: currentColor;
+  stroke-width: 5;
+  stroke-linejoin: round;
+}
+
+/* Ícone (imagem usada como máscara) e texto */
+#habilidades .circulo .iconeHab {
+  display: block;
+  position: relative;
+  z-index: 1;
+  width: 68%;
+  height: 68%;
+  background-color: var(--cor-hab);
+  pointer-events: none;
+  -webkit-mask-repeat: no-repeat;
+  mask-repeat: no-repeat;
+  -webkit-mask-position: center;
+  mask-position: center;
+  -webkit-mask-size: contain;
+  mask-size: contain;
+}
+#habilidades .circulo.prisma .iconeHab {
+  width: 58%;
+  height: 58%;
+}
+#habilidades .circulo.desbloqueado .iconeHab {
+  background-color: #0b0b12;
+}
+#habilidades .circulo.desbloqueado > span:not([class]) {
+  color: #0b0b12;
+  text-shadow: none;
+}
+
+/* Anel de progresso do custo parcelado (sobre o contorno) */
+#habilidades .circulo > svg.progressoHab {
+  position: absolute;
+  left: -3px;
+  top: -3px;
+  width: 60px;
+  height: 60px;
+  overflow: visible;
+  pointer-events: none;
+  z-index: 2;
+}
+#habilidades .circulo.prisma > svg.progressoHab {
+  left: 0;
+  top: 0;
+}
+
+/* Cadeado (habilidade bloqueada; número = requisitos que faltam) */
+#habilidades .cadeado {
+  position: absolute;
+  left: 50%;
+  bottom: -11px;
+  width: 22px;
+  height: 26px;
+  transform: translateX(-50%);
+  pointer-events: none;
+  z-index: 3;
+  filter: drop-shadow(0 1px 2px #000);
+}
+#habilidades .cadeado svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+#habilidades .cadeado .cArco {
+  fill: none;
+  stroke: var(--cor-hab);
+  stroke-width: 3;
+  stroke-linecap: round;
+}
+#habilidades .cadeado .cCorpo {
+  fill: var(--cor-hab);
+}
+#habilidades .cadeado b {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 11px;
+  height: 14px;
+  line-height: 14px;
+  text-align: center;
+  font-size: 11px;
+  font-weight: 700;
+  color: #0b0b12;
+}
+
+/* Disponível: pode ser desbloqueada agora */
+#habilidades .circulo.disponivel:not(.selecionado) {
+  --cor-hab: var(--tag-cor, #00aaff);
+  border-color: var(--cor-hab);
+  box-shadow: 0 0 10px color-mix(in srgb, var(--cor-hab) 60%, transparent);
+}
+#habilidades .circulo.prisma.disponivel:not(.selecionado) {
+  color: var(--cor-hab);
+  box-shadow: none !important;
+  filter: drop-shadow(0 0 6px var(--cor-hab));
+}
+#habilidades .circulo.disponivel:not(.selecionado) > span:not([class]) {
+  color: var(--cor-hab);
+  text-shadow: none;
+}
+
+/* ---------- Dica ao passar o mouse ---------- */
+#habilidades .hab-dica {
+  position: absolute;
+  z-index: 70;
+  display: none;
+  width: max-content;
+  max-width: 280px;
+  padding: 12px 14px;
+  background: rgba(10, 10, 10, 0.92);
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  border-radius: 10px;
+  box-shadow: 0 8px 25px rgba(0, 0, 0, 0.5);
+  pointer-events: none;
+}
+#habilidades .hab-dica.visivel {
+  display: block;
+}
+#habilidades .hab-dica .dicaNome {
+  margin: 0;
+  font-size: 16px;
+  color: #fff;
+}
+#habilidades .hab-dica .dicaTag {
+  width: fit-content;
+  max-width: 100%;
+  margin-top: 8px;
+  padding: 2px 10px;
+  background: #fff;
+  color: #000;
+  border-radius: 2px;
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+#habilidades .hab-dica .dicaDescricao {
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid #444;
+  color: #bbb;
+  font-size: 13px;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  max-height: 220px;
+  overflow: hidden;
+}
+#habilidades .hab-dica .dicaRequisito {
+  margin-top: 10px;
+  color: #aaa;
+  font-size: 12px;
+}
+
+/* ---------- Popup da habilidade ---------- */
+#habilidades .hab-popup-fundo {
+  position: absolute;
+  inset: 0;
+  z-index: 80;
+  display: none;
+  align-items: center;
+  justify-content: flex-end;
+  padding: 20px;
+}
+#habilidades .hab-popup-fundo.aberto {
+  display: flex;
+}
+#habilidades .hab-popup {
+  width: min(430px, 92vw);
+  max-height: 100%;
+  overflow-y: auto;
+  background: rgba(10, 10, 10, 0.9);
+  border-radius: 10px;
+  padding: 25px;
+  scrollbar-width: none;
+}
+#habilidades .hab-popup::-webkit-scrollbar {
+  display: none;
+}
+#habilidades .hab-popup h2 {
+  margin: 0 0 15px;
+  font-size: 25px;
+  text-align: center;
+  color: #fff;
+  letter-spacing: 0;
+}
+#habilidades .hab-popup-imagem {
+  display: none;
+  height: 200px;
+  width: 200px;
+  max-width: 100%;
+  object-fit: cover;
+  border-radius: 100%;
+  margin: 0 auto 18px auto;
+}
+#habilidades .hab-popup-tag {
+  display: none;
+  width: fit-content;
+  max-width: 100%;
+  margin: -4px auto 18px auto;
+  padding: 4px 12px;
+  background: #fff;
+  color: #000;
+  border-radius: 2px;
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 1.2;
+  text-align: center;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  user-select: none;
+  -webkit-user-select: none;
+}
+#habilidades .hab-popup-tag + .hab-popup-descricao {
+  border-top: 1px solid #444;
+  padding-top: 18px;
+}
+#habilidades .hab-popup-descricao {
+  color: #bbb;
+  line-height: 1.6;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  margin-bottom: 20px;
+}
+#habilidades .hab-popup-requisito {
+  display: none;
+  margin-bottom: 10px;
+  padding: 10px;
+  border-radius: 6px;
+  font-size: 13px;
+  color: #aaa;
+}
+#habilidades .hab-popup-custo {
+  margin-bottom: 12px;
+  padding: 0;
+  color: #cfd3ff;
+  background: none;
+}
+#habilidades .hab-popup-custo.falta .custoTexto,
+#habilidades .hab-dica .dicaCusto.falta {
+  color: #ff8b8b;
+}
+#habilidades .custoLinha {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 10px;
+}
+#habilidades .custoIcone {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+}
+#habilidades .custoIcone svg,
+#habilidades .custoIcone img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+#habilidades .custoIcone.sigla {
+  width: auto;
+  height: auto;
+  font-size: 18px;
+  font-weight: 700;
+  letter-spacing: 0.5px;
+}
+#habilidades .custoTexto {
+  font-size: 22px;
+  font-weight: 600;
+  text-align: left;
+  font-variant-numeric: tabular-nums;
+}
+#habilidades .custoTexto b {
+  color: #fff;
+}
+#habilidades .custoNota {
+  margin-top: 6px;
+  font-size: 12px;
+  text-align: left;
+  color: #8a8a9a;
+}
+#habilidades .hab-dica .dicaCusto {
+  margin-top: 10px;
+  color: #cfd3ff;
+  font-size: 12px;
+}
+/* Botão de segurar para desbloquear */
+#habilidades .hab-popup-botao {
+  position: relative;
+  overflow: hidden;
+  isolation: isolate;
+  z-index: 1;
+  width: 100%;
+  margin: 12px 0 0;
+  padding: 10px;
+  border: none;
+  border-radius: 5px;
+  background: #fff;
+  color: #000;
+  font: inherit;
+  font-weight: bold;
+  cursor: pointer;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+  touch-action: manipulation;
+}
+#habilidades .hab-popup-botao::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  width: var(--progresso-desbloqueio, 0%);
+  background: #ccc;
+  z-index: -1;
+  pointer-events: none;
+}
+#habilidades .hab-popup-botao.carregando::before {
+  transition: width 0.05s linear;
+}
+#habilidades .hab-popup-botao:hover {
+  background: #f0f0f0;
+}
+/* Habilidade com custo: o botão vira um medidor que enche a cada toque */
+#habilidades .hab-popup-botao.parcelado {
+  background: #23232b;
+  color: #fff;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  text-shadow: 0 1px 3px #000;
+}
+#habilidades .hab-popup-botao.parcelado::before {
+  background: var(--cor-parcela, #00aaff);
+  opacity: 0.7;
+  transition: width 0.25s ease;
+}
+#habilidades .hab-popup-botao.parcelado:hover {
+  background: #2b2b35;
+}
+#habilidades .hab-popup-botao.parcelado:active {
+  transform: scale(0.985);
+}
+#habilidades .hab-popup-botao.parcelado:disabled {
+  background: #1b1b20;
+  color: #777;
+  text-shadow: none;
+}
+#habilidades .hab-popup-botao:disabled {
+  background: #333;
+  color: #777;
+  cursor: not-allowed;
+}
+
+/* ---------- Troca de slot (só aparece com 2 ou mais) ---------- */
+#habilidades .hab-slots {
+  position: absolute;
+  left: 16px;
+  top: var(--hab-safe-top);
+  z-index: 60;
+}
+#habilidades .hab-glass {
+  background: rgba(20, 20, 28, 0.55);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  color: #fff;
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.45);
+  cursor: pointer;
+  transition:
+    transform 0.15s ease,
+    background 0.2s,
+    border-color 0.2s;
+}
+#habilidades .hab-glass:hover {
+  background: rgba(40, 40, 54, 0.7);
+  border-color: rgba(255, 255, 255, 0.28);
+}
+#habilidades .hab-glass:active {
+  transform: scale(0.95);
+}
+#habilidades .hab-slot-botao {
+  height: 46px;
+  max-width: min(60vw, 260px);
+  padding: 0 18px;
+  border-radius: 23px;
+  font: inherit;
+  font-size: 14px;
+  font-weight: 700;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+#habilidades .hab-slot-menu {
+  position: absolute;
+  left: 0;
+  top: 54px;
+  width: 240px;
+  max-height: min(60dvh, 360px);
+  overflow-y: auto;
+  padding: 6px;
+  background: rgba(10, 10, 10, 0.94);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 14px;
+  opacity: 0;
+  transform: translateY(-8px);
+  pointer-events: none;
+  transition:
+    opacity 0.2s ease,
+    transform 0.25s cubic-bezier(0.16, 1, 0.3, 1);
+  scrollbar-width: none;
+}
+#habilidades .hab-slot-menu.aberto {
+  opacity: 1;
+  transform: none;
+  pointer-events: auto;
+}
+#habilidades .hab-slot-item {
+  display: block;
+  width: 100%;
+  padding: 11px 12px;
+  border: 0;
+  border-radius: 9px;
+  background: transparent;
+  color: #888;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  text-align: left;
+  cursor: pointer;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+#habilidades .hab-slot-item:hover {
+  color: #ccc;
+}
+#habilidades .hab-slot-item.ativo {
+  color: #fff;
+  background: rgba(255, 255, 255, 0.08);
+}
+
+/* ---------- Botão do menu (canto superior direito) ---------- */
+#habilidades .hab-menu-botao,
+#habilidades .hab-menu-fechar {
+  position: absolute;
+  right: 16px;
+  top: var(--hab-safe-top);
+  width: 46px;
+  height: 46px;
+  padding: 0;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  font: inherit;
+}
+#habilidades .hab-menu-botao {
+  z-index: 60;
+}
+#habilidades .hab-menu-botao svg,
+#habilidades .hab-menu-fechar svg {
+  width: 22px;
+  height: 22px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+/* ---------- Menu expandido: 2 cards (Importar / Exportar) ---------- */
+#habilidades .hab-menu {
+  --cx: calc(100% - 39px);
+  --cy: calc(var(--hab-safe-top) + 23px);
+  position: absolute;
+  inset: 0;
+  z-index: 100;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  background: rgba(8, 6, 16, 0.93);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  clip-path: circle(0px at var(--cx) var(--cy));
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transition:
+    clip-path 0.5s cubic-bezier(0.2, 0.8, 0.2, 1),
+    opacity 0.3s ease,
+    visibility 0s linear 0.5s;
+}
+#habilidades .hab-menu.aberto {
+  clip-path: circle(150% at var(--cx) var(--cy));
+  opacity: 1;
+  visibility: visible;
+  pointer-events: auto;
+  transition:
+    clip-path 0.5s cubic-bezier(0.2, 0.8, 0.2, 1),
+    opacity 0.2s ease,
+    visibility 0s;
+}
+#habilidades .hab-cards {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 16px;
+  width: min(560px, 100%);
+}
+#habilidades .hab-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  min-width: 0;
+  aspect-ratio: 1 / 1.1;
+  max-height: 280px;
+  padding: 18px 12px;
+  border-radius: 26px;
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  color: #f1f1f6;
+  font: inherit;
+  text-align: center;
+  cursor: pointer;
+  transform: translateY(14px) scale(0.96);
+  opacity: 0;
+  transition:
+    transform 0.45s cubic-bezier(0.2, 0.8, 0.2, 1),
+    opacity 0.35s ease,
+    border-color 0.2s,
+    box-shadow 0.25s;
+}
+#habilidades .hab-menu.aberto .hab-card {
+  transform: none;
+  opacity: 1;
+}
+#habilidades .hab-menu.aberto .hab-card:nth-child(1) {
+  transition-delay: 0.12s, 0.12s, 0s, 0s;
+}
+#habilidades .hab-menu.aberto .hab-card:nth-child(2) {
+  transition-delay: 0.2s, 0.2s, 0s, 0s;
+}
+#habilidades .hab-card:hover,
+#habilidades .hab-card:focus-visible {
+  outline: none;
+  border-color: var(--c);
+  box-shadow: 0 0 34px -10px var(--c);
+}
+#habilidades .hab-menu.aberto .hab-card:active {
+  transform: scale(0.97);
+  transition-delay: 0s;
+}
+#habilidades .hab-card[aria-disabled="true"] {
+  opacity: 0.4;
+  cursor: default;
+}
+#habilidades .hab-card[aria-disabled="true"]:hover {
+  border-color: rgba(255, 255, 255, 0.14);
+  box-shadow: none;
+}
+#habilidades .hab-card-ico {
+  width: 64px;
+  height: 64px;
+  display: grid;
+  place-items: center;
+  border-radius: 20px;
+  color: var(--c);
+  background: color-mix(in srgb, var(--c) 16%, transparent);
+  border: 1px solid color-mix(in srgb, var(--c) 40%, transparent);
+}
+#habilidades .hab-card-ico svg {
+  width: 30px;
+  height: 30px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+#habilidades .hab-card strong {
+  font-size: 18px;
+}
+#habilidades .hab-card small {
+  font-size: 12px;
+  line-height: 1.35;
+  color: #8a8a9a;
+}
+
+/* ---------- Abas: Árvore / Desbloqueadas ---------- */
+#habilidades .hab-abas {
+  position: absolute;
+  left: 50%;
+  top: var(--hab-safe-top);
+  transform: translateX(-50%);
+  z-index: 60;
+  display: flex;
+  gap: 4px;
+  height: 46px;
+  padding: 4px;
+  border-radius: 23px;
+  background: rgba(20, 20, 28, 0.55);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.45);
+}
+#habilidades .hab-aba {
+  padding: 0 16px;
+  border: 0;
+  border-radius: 19px;
+  background: transparent;
+  color: #888;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 700;
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    color 0.2s,
+    background 0.2s;
+}
+#habilidades .hab-aba:hover {
+  color: #ccc;
+}
+#habilidades .hab-aba.ativa {
+  color: #fff;
+  background: rgba(255, 255, 255, 0.12);
+}
+
+/* ---------- Lista de habilidades desbloqueadas (por tag) ---------- */
+#habilidades .hab-lista {
+  position: absolute;
+  inset: 0;
+  z-index: 50;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: calc(var(--hab-safe-top) + 70px) 20px 120px;
+  background: rgba(4, 4, 8, 0.74);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+  scrollbar-width: none;
+}
+#habilidades .hab-lista::-webkit-scrollbar {
+  display: none;
+}
+#habilidades .hab-lista-conteudo {
+  display: flex;
+  flex-direction: column;
+  gap: 28px;
+  width: min(760px, 100%);
+  margin: 0 auto;
+}
+#habilidades .hab-lista-vazio {
+  padding-top: 18vh;
+  text-align: center;
+  font-size: 14px;
+  line-height: 1.6;
+  color: #8a8a9a;
+}
+#habilidades .hab-grupo-titulo {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0 0 12px;
+  font-size: 15px;
+  font-weight: 700;
+  color: #fff;
+}
+#habilidades .hab-grupo-cor {
+  flex: none;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: var(--tag-cor);
+  box-shadow: 0 0 8px var(--tag-cor);
+}
+#habilidades .hab-grupo-nome {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+#habilidades .hab-grupo-qtd {
+  margin-left: auto;
+  font-size: 12px;
+  font-weight: 600;
+  color: #8a8a9a;
+}
+#habilidades .hab-grupo-itens {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
+  gap: 10px;
+}
+#habilidades .hab-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  padding: 10px 12px;
+  border-radius: 12px;
+  border: 1px solid color-mix(in srgb, var(--tag-cor) 55%, transparent);
+  background: color-mix(in srgb, var(--tag-cor) 10%, rgba(20, 20, 28, 0.7));
+  color: #fff;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+  transition:
+    border-color 0.2s,
+    box-shadow 0.2s,
+    transform 0.15s;
+}
+#habilidades .hab-item:hover {
+  border-color: var(--tag-cor);
+  box-shadow: 0 0 14px color-mix(in srgb, var(--tag-cor) 40%, transparent);
+}
+#habilidades .hab-item:active {
+  transform: scale(0.97);
+}
+#habilidades .hab-item-ico {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 38px;
+  height: 38px;
+  border-radius: 50%;
+  background: var(--tag-cor);
+}
+#habilidades .hab-item-ico.prisma {
+  border-radius: 0;
+  clip-path: polygon(50% 0, 93.3% 25%, 93.3% 75%, 50% 100%, 6.7% 75%, 6.7% 25%);
+}
+#habilidades .hab-item-img {
+  width: 66%;
+  height: 66%;
+  background-color: #0b0b12;
+  -webkit-mask-repeat: no-repeat;
+  mask-repeat: no-repeat;
+  -webkit-mask-position: center;
+  mask-position: center;
+  -webkit-mask-size: contain;
+  mask-size: contain;
+}
+#habilidades .hab-item-letra {
+  font-size: 16px;
+  font-weight: 700;
+  color: #0b0b12;
+}
+#habilidades .hab-item-nome {
+  min-width: 0;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+
+/* Telas estreitas: as abas descem para uma segunda linha (não cobrem os botões do topo) */
+@media (max-width: 900px) {
+  #habilidades .hab-abas {
+    top: calc(var(--hab-safe-top) + 56px);
+  }
+  #habilidades .hab-lista {
+    padding-top: calc(var(--hab-safe-top) + 126px);
+  }
+}
+
+@media (max-width: 700px) {
+  #habilidades .hab-popup-fundo {
+    justify-content: center;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  #habilidades .hab-root::after {
+    animation: none;
+  }
+  #habilidades .hab-menu,
+  #habilidades .hab-menu.aberto,
+  #habilidades .hab-card {
+    transition: none;
+  }
+}
+
+/* Com popup ou menu abertos, a barra de navegação sai da frente */
+body.hab-overlay .nav {
+  opacity: 0;
+  pointer-events: none;
+}
+.nav {
+  transition:
+    background 0.5s ease,
+    border-color 0.5s ease,
+    opacity 0.25s ease;
+}

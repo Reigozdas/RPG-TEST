@@ -1,0 +1,3257 @@
+/* ========================================================================
+   01 · ESTADO E PERSISTÊNCIA
+   Estado da ficha aberta, biblioteca de fichas (IndexedDB), validação e salvamento.
+   ======================================================================== */
+
+/* ----- Estado inicial ----- */
+const STORE = "ficha-rpg-v1"; // ficha única da primeira versão (só para migrar)
+const ESTADO_PADRAO = () => ({
+  nome: "",
+  imagem: "",
+  pv: { cur: 10, max: 10 },
+  san: { cur: 0, max: 20 },
+  forca: { cur: 0 },
+  agilidade: { cur: 0 },
+  precisao: { cur: 0 },
+  intelecto: { cur: 0 },
+  vigor: { cur: 0 },
+  vinculo: { cur: 0 },
+  fervor: { cur: 0 },
+  desejo: { cur: 0 },
+  memoria: { cur: 0 },
+  pericias: {},
+  paranormal: {},
+  social: [],
+  historico: [],
+  corpo: { bracoE: "normal", bracoD: "normal", tronco: "normal", pernas: "normal" },
+  inventario: [],
+  slots: {
+    bracoE: null, bracoD: null, tronco: null, pernas: null,
+    extra1: null, extra2: null, extra3: null, extra4: null,
+  },
+  habilidades: null, // árvore importada na aba Habilidades (ver habilidades.js)
+});
+
+// Objeto único da ficha aberta. Ao trocar de ficha ele é esvaziado e
+// preenchido de novo (carregarEstado), então todo o resto do código continua
+// lendo "state" sem saber que existem várias fichas.
+const state = ESTADO_PADRAO();
+
+/* ----- Validação ----- */
+// Deixa qualquer objeto (salvo ou importado) num formato que o resto do código aceita
+function normalizarEstado(st) {
+  const pad = ESTADO_PADRAO();
+  delete st.pe; // barra antiga de PE (agora é Sanidade)
+  if (typeof st.nome !== "string") st.nome = "";
+  if (typeof st.imagem !== "string" || (st.imagem && !/^data:image\//.test(st.imagem)))
+    st.imagem = "";
+
+  // Barras e atributos: sempre um objeto com números válidos
+  ["pv", "san"].forEach((k) => {
+    if (!st[k] || typeof st[k] !== "object") st[k] = pad[k];
+    st[k].max = Math.max(1, Math.round(Number(st[k].max)) || pad[k].max);
+    st[k].cur = Math.max(0, Math.round(Number(st[k].cur)) || 0);
+  });
+  ["forca", "agilidade", "precisao", "intelecto", "vigor",
+    "vinculo", "fervor", "desejo", "memoria"].forEach((k) => {
+      if (!st[k] || typeof st[k] !== "object") st[k] = pad[k];
+      st[k].cur = Math.max(0, Math.round(Number(st[k].cur)) || 0);
+    });
+
+  if (!st.pericias || typeof st.pericias !== "object" || Array.isArray(st.pericias))
+    st.pericias = {};
+  if (!st.paranormal || typeof st.paranormal !== "object")
+    st.paranormal = {};
+  st.social = Array.isArray(st.social)
+    ? st.social.filter((s) => s && typeof s === "object" && typeof s.id === "string")
+    : [];
+  st.social.forEach((s) => {
+    s.nivel = Math.min(5, Math.max(1, Math.round(Number(s.nivel)) || 1));
+  });
+  st.historico = Array.isArray(st.historico)
+    ? st.historico.filter((h) => h && typeof h === "object" && Array.isArray(h.dados)).slice(0, 50)
+    : [];
+
+  // Corpo: garante um estado válido em cada parte
+  const ok = ["normal", "sangrando", "quebrado", "decepado"];
+  const c = st.corpo && typeof st.corpo === "object" ? st.corpo : {};
+  ["bracoE", "bracoD", "tronco", "pernas"].forEach((k) => {
+    if (!ok.includes(c[k])) c[k] = "normal";
+  });
+  st.corpo = c;
+
+  // Inventário e itens equipados: garante valores válidos
+  st.inventario = Array.isArray(st.inventario)
+    ? st.inventario.filter((i) => i && typeof i === "object" && typeof i.id === "string")
+    : [];
+  const sl = st.slots && typeof st.slots === "object" ? st.slots : {};
+  ["bracoE", "bracoD", "tronco", "pernas", "extra1", "extra2", "extra3", "extra4"].forEach((k) => {
+    sl[k] =
+      typeof sl[k] === "string" && st.inventario.some((i) => i.id === sl[k])
+        ? sl[k]
+        : null;
+  });
+  st.slots = sl;
+
+  // Árvore de habilidades: { versao, slotAtualId, slots: [{ id, nome, dados }] } ou null
+  const hb = st.habilidades;
+  st.habilidades = null;
+  if (hb && typeof hb === "object" && Array.isArray(hb.slots)) {
+    const lista = hb.slots
+      .filter((s) => s && typeof s === "object" && typeof s.id === "string" && s.dados && typeof s.dados === "object")
+      .map((s) => ({
+        id: s.id.slice(0, 80),
+        nome: typeof s.nome === "string" ? s.nome.slice(0, 60) : "Slot",
+        dados: s.dados,
+      }));
+    if (lista.length)
+      st.habilidades = {
+        versao: 1,
+        slotAtualId: typeof hb.slotAtualId === "string" ? hb.slotAtualId : lista[0].id,
+        slots: lista,
+      };
+  }
+  return st;
+}
+
+// Troca o conteúdo de "state" pelos dados de uma ficha
+function carregarEstado(dados) {
+  Object.keys(state).forEach((k) => delete state[k]);
+  Object.assign(state, ESTADO_PADRAO(), dados && typeof dados === "object" ? dados : {});
+  normalizarEstado(state);
+}
+
+/* ----- Biblioteca de fichas (IndexedDB) ----- */
+// Banco "ficha-rpg", tabela "kv": a chave "lib" guarda a lista [{ id, nome, thumb }]
+// e cada ficha fica em "f:<id>". O IndexedDB é assíncrono, então tudo é lido uma
+// vez ao abrir o app para a memória (cache) e as gravações são agrupadas e feitas
+// logo depois de cada alteração. O resto do código continua usando save() normalmente.
+const DB_NOME = "ficha-rpg";
+const DB_TABELA = "kv";
+const LIB = "ficha-rpg-lib"; // chave do localStorage da versão anterior (só para migrar)
+const lib = { fichas: [] };
+let fichaId = null; // ficha aberta agora (null = estamos no menu)
+let db = null; // null = IndexedDB indisponível (as fichas ficam só na memória)
+
+const cache = new Map(); // id -> dados da ficha (somente leitura; ao abrir, copia)
+const sujas = new Set(); // fichas com alteração ainda não gravada
+const removidas = new Set(); // fichas a apagar do banco
+let libSuja = false;
+let timerGravar = null;
+
+const fichaMeta = (id = fichaId) => lib.fichas.find((m) => m.id === id) || null;
+const novoId = () =>
+  "f" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+
+function abrirDB() {
+  return new Promise((ok, erro) => {
+    if (!window.indexedDB) return erro(new Error("sem IndexedDB"));
+    const r = indexedDB.open(DB_NOME, 1);
+    r.onupgradeneeded = () => r.result.createObjectStore(DB_TABELA);
+    r.onsuccess = () => ok(r.result);
+    r.onerror = () => erro(r.error);
+    r.onblocked = () => erro(new Error("banco bloqueado"));
+  });
+}
+
+function lerRegistros() {
+  return new Promise((ok, erro) => {
+    const reg = new Map();
+    const req = db.transaction(DB_TABELA).objectStore(DB_TABELA).openCursor();
+    req.onsuccess = () => {
+      const c = req.result;
+      if (c) {
+        reg.set(c.key, c.value);
+        c.continue();
+      } else ok(reg);
+    };
+    req.onerror = () => erro(req.error);
+  });
+}
+
+// Lê as fichas que a versão anterior guardava no localStorage.
+// Devolve as fichas e as chaves a apagar depois que forem para o banco.
+function lerLocalStorageAntigo() {
+  const lerJSON = (k) => {
+    try {
+      return JSON.parse(localStorage.getItem(k));
+    } catch (e) {
+      return null;
+    }
+  };
+  const obj = (v) => v && typeof v === "object" && !Array.isArray(v);
+  const chaves = [];
+  const fichas = [];
+  const l = lerJSON(LIB);
+  const metas = l && Array.isArray(l.fichas) ? l.fichas.filter((m) => m && typeof m.id === "string") : [];
+  if (obj(l)) chaves.push(LIB);
+  metas.forEach((m) => {
+    const k = m.key || "ficha-rpg-f-" + m.id;
+    const d = lerJSON(k);
+    if (!obj(d)) return;
+    chaves.push(k);
+    fichas.push({ id: m.id, nome: m.nome, thumb: m.thumb, dados: d });
+  });
+  // Ficha única da primeira versão (ainda não estava na lista)
+  if (!metas.some((m) => m.key === STORE)) {
+    const antiga = lerJSON(STORE);
+    if (obj(antiga)) {
+      chaves.push(STORE);
+      fichas.push({ id: novoId(), nome: antiga.nome, dados: antiga });
+    }
+  }
+  return { fichas, chaves };
+}
+
+// Carrega tudo para a memória (chamado uma vez ao abrir o app)
+async function carregarDados() {
+  let temLib = false;
+  try {
+    db = await abrirDB();
+    const reg = await lerRegistros();
+    const l = reg.get("lib");
+    temLib = !!(l && Array.isArray(l.fichas));
+    if (temLib) {
+      lib.fichas = l.fichas.filter((m) => m && typeof m.id === "string" && reg.has("f:" + m.id));
+      lib.fichas.forEach((m) => cache.set(m.id, reg.get("f:" + m.id)));
+    }
+    // Pede ao navegador para não apagar estes dados quando faltar espaço
+    if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => { });
+  } catch (e) {
+    db = null;
+    aviso("Armazenamento do navegador indisponível: as fichas não serão salvas.");
+  }
+
+  // Primeira vez com IndexedDB: traz o que estava no localStorage
+  if (!temLib) {
+    const { fichas, chaves } = lerLocalStorageAntigo();
+    fichas.forEach((f) => {
+      const st = normalizarEstado(Object.assign(ESTADO_PADRAO(), f.dados));
+      lib.fichas.push({
+        id: f.id,
+        nome: typeof f.nome === "string" ? f.nome : st.nome,
+        thumb: typeof f.thumb === "string" ? f.thumb : undefined,
+      });
+      cache.set(f.id, st);
+      sujas.add(f.id);
+    });
+    if (db && (fichas.length || chaves.length)) {
+      libSuja = true;
+      // Só apaga o localStorage depois que o banco confirmou a gravação
+      gravar().then((ok) => {
+        if (ok) chaves.forEach((k) => { try { localStorage.removeItem(k); } catch (e) { } });
+      });
+    }
+  }
+}
+
+/* ----- Gravação ----- */
+function agendarGravacao() {
+  clearTimeout(timerGravar);
+  // Atraso curto: agrupa toques seguidos, mas quase nada se perde se a aba fechar logo depois
+  timerGravar = setTimeout(gravar, 30);
+}
+function salvarLib() {
+  libSuja = true;
+  agendarGravacao();
+  return true;
+}
+function fichaSuja(id) {
+  sujas.add(id);
+  agendarGravacao();
+}
+function removerFicha(id) {
+  cache.delete(id);
+  sujas.delete(id);
+  removidas.add(id);
+  salvarLib();
+}
+
+// Grava tudo o que está pendente numa única transação
+function gravar() {
+  clearTimeout(timerGravar);
+  timerGravar = null;
+  if (!db || (!libSuja && !sujas.size && !removidas.size)) return Promise.resolve(false);
+  const ids = [...sujas];
+  const apagar = [...removidas];
+  const gravaLib = libSuja;
+  sujas.clear();
+  removidas.clear();
+  libSuja = false;
+  const falhou = () => {
+    ids.forEach((id) => sujas.add(id));
+    apagar.forEach((id) => removidas.add(id));
+    if (gravaLib) libSuja = true;
+    aviso("Não foi possível salvar (sem espaço no navegador?).");
+    return false;
+  };
+  return new Promise((ok) => {
+    try {
+      const tx = db.transaction(DB_TABELA, "readwrite");
+      const tabela = tx.objectStore(DB_TABELA);
+      ids.forEach((id) => {
+        // A ficha aberta é gravada direto do "state"; as outras, do cache
+        const d = id === fichaId ? state : cache.get(id);
+        if (d) tabela.put(d, "f:" + id);
+      });
+      apagar.forEach((id) => tabela.delete("f:" + id));
+      if (gravaLib) tabela.put(lib, "lib");
+      tx.oncomplete = () => ok(true);
+      tx.onabort = () => ok(falhou());
+    } catch (e) {
+      ok(falhou());
+    }
+  });
+}
+
+// Não perde alterações ao fechar a aba ou trocar de app
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden) gravar();
+});
+window.addEventListener("pagehide", gravar);
+
+function lerFicha(m) {
+  return cache.get(m.id) || null;
+}
+
+/* ----- Salvamento ----- */
+// Marca a ficha aberta para gravar. No menu (nenhuma ficha aberta) não faz nada.
+function save() {
+  const m = fichaMeta();
+  if (!m) return false;
+  if (m.nome !== state.nome) {
+    m.nome = state.nome; // o card do menu mostra o nome atual
+    salvarLib();
+  }
+  fichaSuja(m.id);
+  if (window.atualizarPeso) window.atualizarPeso();
+  return true;
+}
+
+/* ========================================================================
+   02 · CONSTANTES E DADOS ESTÁTICOS
+   Tabelas fixas usadas pelas demais seções.
+   ======================================================================== */
+
+/* ----- Perícias e dados ----- */
+const DADOS = ["d4", "d6", "d8", "d10", "d12", "d20", "d100"];
+const PERICIAS = [
+  { id: "atletismo", nome: "Atletismo", attr: "forca" },
+  { id: "acrobacia", nome: "Acrobacia", attr: "agilidade" },
+  { id: "furtividade", nome: "Furtividade", attr: "agilidade" },
+  { id: "pontaria", nome: "Pontaria", attr: "precisao" },
+  { id: "investigacao", nome: "Investigação", attr: "intelecto" },
+  { id: "fortitude", nome: "Fortitude", attr: "vigor" },
+];
+
+/* ----- Atributos e pontos ocultos ----- */
+// Nome, sigla e variável CSS (que define a cor) de cada atributo e ponto oculto
+const ITEMS = {
+  forca: { name: "Força", abbr: "FOR", cssVar: "--attr-forca" },
+  agilidade: {
+    name: "Agilidade",
+    abbr: "AGI",
+    cssVar: "--attr-agilidade",
+  },
+  precisao: { name: "Precisão", abbr: "PRE", cssVar: "--attr-precisao" },
+  intelecto: {
+    name: "Intelecto",
+    abbr: "INT",
+    cssVar: "--attr-intelecto",
+  },
+  vigor: { name: "Vigor", abbr: "VIG", cssVar: "--attr-vigor" },
+  vinculo: { name: "Vínculo", abbr: "VIN", cssVar: "--oculto-vinculo" },
+  fervor: { name: "Fervor", abbr: "FER", cssVar: "--oculto-fervor" },
+  desejo: { name: "Desejo", abbr: "DES", cssVar: "--oculto-desejo" },
+  memoria: { name: "Memória", abbr: "MEM", cssVar: "--oculto-memoria" },
+};
+
+/* ----- Barras (PV e Sanidade) ----- */
+const TITLES = {
+  pv: "Pontos de Vida (PV)",
+  san: "Pontos de Sanidade (SAN)",
+};
+
+const SAN_OBSESSAO = 20; // Sanidade a partir da qual começa a Obsessão
+const PV_CRITICO = 5; // % de PV em que a barra fica vermelha
+const PV_POR_VIGOR = 1; // PV máximo extra para cada ponto de Vigor
+
+const STATE_LABELS = { tremor: "Tremor", obsessao: "Obsessão" };
+
+/* ----- Gráficos radar ----- */
+// cx, cy = centro; R = raio do gráfico; RI = raio dos ícones
+const VBH = 112;
+const CHARTS = [
+  {
+    id: "radar-attrs",
+    keys: ["forca", "agilidade", "precisao", "intelecto", "vigor"],
+    pos: ["above", "above", "below", "below", "above"],
+    cx: 50,
+    cy: 58,
+    R: 30,
+    RI: 41,
+  },
+  {
+    id: "radar-hidden",
+    keys: ["vinculo", "fervor", "desejo", "memoria"],
+    pos: ["above", "below", "below", "below"],
+    cx: 50,
+    cy: 54,
+    R: 28,
+    RI: 38,
+  },
+];
+
+/* ----- Vínculos paranormais ----- */
+// svgIcon e ICON_CHECK vêm de icones.js.
+const PARANORMAL = [
+  {
+    id: "elo",
+    nome: "O Elo",
+    ponto: "vinculo",
+    icone: svgIcon(
+      '<path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1"/><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/>',
+    ),
+    descricao:
+      "Uma ligação invisível que prende o personagem a algo além do véu. Quanto mais forte o elo, mais difícil é se afastar.",
+  },
+  {
+    id: "chama",
+    nome: "A Chama",
+    ponto: "fervor",
+    icone: svgIcon(
+      '<path d="M12 3c1 3.5 5 5.5 5 10a5 5 0 0 1-10 0c0-2 1-3 2-4 .3 1.2 1 2 2 2 0-3-.5-5 1-8z"/>',
+    ),
+    descricao:
+      "Uma devoção ardente que consome e fortalece. Ela dá coragem para seguir em frente, mas cobra o seu preço.",
+  },
+  {
+    id: "anseio",
+    nome: "O Anseio",
+    ponto: "desejo",
+    icone: svgIcon('<path d="M12 3l2 6 6 3-6 3-2 6-2-6-6-3 6-3z"/>'),
+    descricao:
+      "Uma vontade que nunca se sacia. Ela sussurra promessas e empurra o personagem para além dos próprios limites.",
+  },
+  {
+    id: "eco",
+    nome: "O Eco",
+    ponto: "memoria",
+    icone: svgIcon(
+      '<path d="M6 3h12M6 21h12M7 3v3.5L12 12l-5 5.5V21M17 3v3.5L12 12l5 5.5V21"/>',
+    ),
+    descricao:
+      "Lembranças que ficaram gravadas no outro lado e ainda ecoam. Elas guardam respostas, e também feridas antigas.",
+  },
+];
+
+/* ----- Vínculos sociais ----- */
+const SOCIAL_ESTAGIOS = [
+  { nome: "Conhecidos", cor: "#f9c4de" },
+  { nome: "Amigos", cor: "#f58cc0" },
+  { nome: "Próximos", cor: "#ee5aa0" },
+  { nome: "Íntimos", cor: "#f23d5f" },
+  { nome: "Inseparáveis", cor: "#ff1f3d" },
+];
+
+// Paleta das cores de destaque dos vínculos
+const PALETA = [
+  "#ff6b6b", "#ffc857", "#4cc2ff", "#c084fc", "#4ade80", "#5eead4",
+  "#ff8a3d", "#f472b6", "#a5b4fc", "#facc15", "#34d399", "#fb7185",
+];
+
+/* ========================================================================
+   03 · UTILITÁRIOS
+   Funções compartilhadas por várias seções.
+   ======================================================================== */
+
+/* ----- Cores ----- */
+// Valor real da cor (necessário para os degradês do gráfico)
+function itemColor(key) {
+  return getComputedStyle(document.documentElement)
+    .getPropertyValue(ITEMS[key].cssVar)
+    .trim();
+}
+
+/* ----- Sons ----- */
+// Pasta onde ficam os áudios (relativa ao HTML da ficha). Troque aqui se o nome for outro.
+const SONS_PASTA = "sounds/";
+// Volume geral dos sons (0 a 1)
+const SONS_VOLUME = 1;
+// Evento -> nome do arquivo dentro da pasta. Para trocar um som, mude só o nome do arquivo.
+const SONS = {
+  jogarDado: "jogar-dado.mp3", // ao lançar os dados
+  resultadoDado: "resultado-dado.mp3", // quando os dados param e o resultado aparece
+  equipar: "equipar.mp3", // ao equipar um item
+  coracao: "coracao.mp3", // ao adicionar corações num vínculo social
+  vincular: "vincular.mp3", // ao vincular a um ponto paranormal
+  perdeCoracao: "perde-coracao.mp3", // ao diminuir corações num vínculo social
+  dadoMaximo: "dado-maximo.mp3", // quando algum dado tira o valor máximo (toca no lugar do resultadoDado)
+  dadoMinimo: "dado-minimo.mp3", // quando algum dado tira 1 (toca no lugar do resultadoDado)
+  tremor: "tremor.mp3", // ao entrar no estado Tremor
+  obsessao: "obsessao.mp3", // ao entrar no estado Obsessão
+  perdeVida: "perde-vida.mp3", // ao perder PV
+  ganhaAtributo: "ganha-atributo.mp3", // ao aumentar um atributo ou ponto oculto
+};
+
+const audiosCache = {};
+function audioDe(chave) {
+  if (!SONS[chave]) return null;
+  if (!audiosCache[chave]) {
+    const a = new Audio(SONS_PASTA + SONS[chave]);
+    a.preload = "auto";
+    a.volume = SONS_VOLUME;
+    audiosCache[chave] = a;
+  }
+  return audiosCache[chave];
+}
+
+function tocarAudio(chave) {
+  try {
+    const a = audioDe(chave);
+    if (!a) return;
+    a.currentTime = 0;
+    const p = a.play();
+    if (p && p.catch) p.catch(() => {}); // arquivo ausente ou bloqueado: segue sem som
+  } catch (_) {}
+}
+
+// Navegadores (principalmente no celular) só liberam o áudio depois de um toque do usuário.
+// No primeiro toque, "acorda" todos os sons em silêncio para que depois toquem a qualquer hora.
+let sonsLiberados = false;
+document.addEventListener(
+  "pointerdown",
+  () => {
+    if (sonsLiberados) return;
+    sonsLiberados = true;
+    Object.keys(SONS).forEach((k) => {
+      try {
+        const a = audioDe(k);
+        a.muted = true;
+        const p = a.play();
+        const volta = () => {
+          a.pause();
+          a.currentTime = 0;
+          a.muted = false;
+        };
+        if (p && p.then) p.then(volta).catch(() => (a.muted = false));
+        else volta();
+      } catch (_) {}
+    });
+  },
+  { passive: true },
+);
+
+/* ----- Dados (SVG) ----- */
+function dieSVG(dado) {
+  const faces = parseInt(String(dado).replace(/\D/g, ""), 10);
+  const shape = DIE_SHAPES[faces] || DIE_SHAPES[100];
+  const size = faces >= 100 ? 6.6 : faces >= 10 ? 8.5 : 10;
+  const y = faces === 4 ? 14.6 : 12.4;
+  return (
+    '<svg class="roll-die" viewBox="0 0 24 24" aria-hidden="true" ' +
+    'data-die="' +
+    (faces || 0) +
+    '">' +
+    shape +
+    '<text x="12" y="' +
+    y +
+    '" text-anchor="middle" dominant-baseline="central" ' +
+    'font-size="' +
+    size +
+    '" font-weight="700">' +
+    (faces || "?") +
+    "</text></svg>"
+  );
+}
+
+function rollHTML(c, repetir) {
+  const bonus = c.bonus
+    ? '<span class="roll-bonus">' +
+    (c.bonus > 0 ? "+" : "-") +
+    Math.abs(c.bonus) +
+    "</span>"
+    : "";
+  if (!c.dado) return bonus;
+  if (repetir && c.qtd <= 5) return dieSVG(c.dado).repeat(c.qtd) + bonus;
+  return (
+    '<span class="roll-qtd">' +
+    c.qtd +
+    (repetir ? "×" : "") +
+    "</span>" +
+    dieSVG(c.dado) +
+    bonus
+  );
+}
+
+/* ----- Confirmação e aviso ----- */
+// Feitos na própria página, porque confirm/alert podem ser bloqueados
+const confirmModal = document.getElementById("confirmModal");
+let confirmCb = null;
+function pedirConfirmacao(texto, cb, titulo, rotulo) {
+  document.getElementById("confirmTitle").textContent = titulo || "Remover vínculo";
+  document.getElementById("confirmYes").textContent = rotulo || "Remover";
+  document.getElementById("confirmText").textContent = texto;
+  confirmCb = cb;
+  confirmModal.classList.add("open");
+}
+function fecharConfirmacao() {
+  confirmModal.classList.remove("open");
+  confirmCb = null;
+}
+document.getElementById("confirmYes").addEventListener("click", () => {
+  const cb = confirmCb;
+  fecharConfirmacao();
+  if (cb) cb();
+});
+document
+  .getElementById("confirmNo")
+  .addEventListener("click", fecharConfirmacao);
+confirmModal.addEventListener("click", (e) => {
+  if (e.target === confirmModal) fecharConfirmacao();
+});
+let toastTimer;
+function aviso(msg) {
+  const t = document.getElementById("toast");
+  t.textContent = msg;
+  t.classList.add("show");
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => t.classList.remove("show"), 3000);
+}
+
+/* ========================================================================
+   04 · PERFIL
+   Imagem e nome do personagem.
+   ======================================================================== */
+
+/* ----- Imagem do personagem ----- */
+const avatarBtn = document.getElementById("avatarBtn");
+const avatarFile = document.getElementById("avatarFile");
+const avatarImg = document.getElementById("avatarImg");
+const avatarIcon = document.getElementById("avatarIcon");
+const bgArt = document.getElementById("bgArt");
+const bgImg = document.getElementById("bgImg");
+
+function renderImage() {
+  const has = !!state.imagem;
+  avatarImg.hidden = !has;
+  avatarIcon.style.display = has ? "none" : "";
+  bgArt.classList.toggle("on", has);
+  if (has) {
+    avatarImg.src = state.imagem;
+    bgImg.src = state.imagem;
+    bgArt.style.setProperty("--art", 'url("' + state.imagem + '")');
+  } else {
+    avatarImg.removeAttribute("src");
+    bgImg.removeAttribute("src");
+    bgArt.style.removeProperty("--art");
+  }
+}
+
+// Reduz a imagem para não estourar o armazenamento do navegador
+function loadImage(file) {
+  const reader = new FileReader();
+  reader.onload = () => {
+    const img = new Image();
+    img.onload = () => {
+      const MAX = 720;
+      const scale = Math.min(1, MAX / Math.max(img.width, img.height));
+      const c = document.createElement("canvas");
+      c.width = Math.round(img.width * scale);
+      c.height = Math.round(img.height * scale);
+      c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
+      // PNG mantém a transparência; fotos comuns viram JPEG (mais leve)
+      const keepAlpha = /png|webp|gif/.test(file.type);
+      state.imagem = keepAlpha
+        ? c.toDataURL("image/png")
+        : c.toDataURL("image/jpeg", 0.85);
+      renderImage();
+      save();
+      atualizarThumb();
+    };
+    img.src = reader.result;
+  };
+  reader.readAsDataURL(file);
+}
+
+avatarBtn.addEventListener("click", () => avatarFile.click());
+avatarFile.addEventListener("change", () => {
+  const f = avatarFile.files[0];
+  if (f) loadImage(f);
+  avatarFile.value = "";
+});
+
+/* ----- Nome ----- */
+const nameInput = document.getElementById("charName");
+nameInput.value = state.nome;
+nameInput.addEventListener("input", () => {
+  state.nome = nameInput.value;
+  save();
+});
+
+/* ========================================================================
+   05 · STATUS: PV, SANIDADE E ATRIBUTOS
+   Regras das barras, gráficos radar e renderização das barras.
+   ======================================================================== */
+
+/* ----- Regras de PV e Sanidade ----- */
+const pvExtra = () => (state.vigor.cur || 0) * PV_POR_VIGOR;
+// Máximo real da barra (para o PV: máximo base + Vigor)
+const maxReal = (b) => b.max + (b === state.pv ? pvExtra() : 0);
+
+// Estado da Sanidade: Obsessão a partir de 20; Tremor se passar do Intelecto
+function sanState() {
+  const san = state.san.cur;
+  if (san >= SAN_OBSESSAO) return "obsessao";
+  if (san > state.intelecto.cur) return "tremor";
+  return "";
+}
+
+/* ----- Gráficos radar ----- */
+function renderChart(ch) {
+  const root = document.getElementById(ch.id);
+  const n = ch.keys.length;
+  const pt = (r, i) => {
+    const a = ((-90 + (360 / n) * i) * Math.PI) / 180;
+    return [ch.cx + r * Math.cos(a), ch.cy + r * Math.sin(a)];
+  };
+  const f = (p) => p[0].toFixed(2) + " " + p[1].toFixed(2);
+  const poly = (radii) =>
+    radii.map((r, i) => (i ? "L" : "M") + f(pt(r, i))).join(" ") + " Z";
+
+  const vals = ch.keys.map((k) => state[k].cur);
+  const colors = ch.keys.map(itemColor);
+  // A escala cresce de 5 em 5 conforme o maior valor
+  const max = Math.max(5, Math.ceil(Math.max(...vals) / 5) * 5);
+
+  // Ícones nos vértices, cada um com a sua cor
+  root.querySelectorAll(".attr").forEach((el) => {
+    const i = ch.keys.indexOf(el.dataset.attr);
+    const [x, y] = pt(ch.RI, i);
+    el.querySelector(".attr-val").textContent = vals[i];
+    el.style.left = x + "%";
+    el.style.top = (y / VBH) * 100 + "%";
+    el.dataset.pos = ch.pos[i];
+    el.style.setProperty("--c", colors[i]);
+  });
+
+  // Anéis e eixos
+  let rings = "";
+  for (let k = 1; k <= 5; k++)
+    rings += '<path d="' + poly(Array(n).fill((ch.R * k) / 5)) + '"/>';
+  root.querySelector(".rings").innerHTML = rings;
+  root.querySelector(".axes").innerHTML = ch.keys
+    .map(
+      (_, i) =>
+        '<line x1="' +
+        ch.cx +
+        '" y1="' +
+        ch.cy +
+        '" x2="' +
+        pt(ch.R, i)[0].toFixed(2) +
+        '" y2="' +
+        pt(ch.R, i)[1].toFixed(2) +
+        '"/>',
+    )
+    .join("");
+
+  // Área preenchida: cada lado faz degradê entre a cor de um vértice e a do próximo
+  const radii = vals.map((v) => (ch.R * v) / max);
+  let shapes = "";
+  ch.keys.forEach((_, i) => {
+    const j = (i + 1) % n;
+    const a = pt(radii[i], i),
+      b = pt(radii[j], j);
+    const gid = ch.id + "-g" + i;
+    shapes +=
+      '<linearGradient id="' +
+      gid +
+      '" gradientUnits="userSpaceOnUse" x1="' +
+      a[0] +
+      '" y1="' +
+      a[1] +
+      '" x2="' +
+      b[0] +
+      '" y2="' +
+      b[1] +
+      '"><stop offset="0" stop-color="' +
+      colors[i] +
+      '"/><stop offset="1" stop-color="' +
+      colors[j] +
+      '"/></linearGradient>';
+    shapes +=
+      '<path d="M' +
+      ch.cx +
+      " " +
+      ch.cy +
+      " L" +
+      f(a) +
+      " L" +
+      f(b) +
+      ' Z" fill="url(#' +
+      gid +
+      ')" fill-opacity=".42"/>';
+    shapes +=
+      '<path d="M' +
+      f(a) +
+      " L" +
+      f(b) +
+      '" fill="none" stroke="url(#' +
+      gid +
+      ')" stroke-width=".9" stroke-linecap="round"/>';
+  });
+  root.querySelector(".shapes").innerHTML = shapes;
+
+  root.querySelector(".dots").innerHTML = radii
+    .map(
+      (r, i) =>
+        '<circle cx="' +
+        pt(r, i)[0].toFixed(2) +
+        '" cy="' +
+        pt(r, i)[1].toFixed(2) +
+        '" r="1.3" fill="' +
+        colors[i] +
+        '"/>',
+    )
+    .join("");
+}
+
+function renderAttrs() {
+  CHARTS.forEach(renderChart);
+}
+
+/* ----- Barras ----- */
+// Estado da Sanidade na última desenhada (null = ficha recém-aberta: não toca som)
+let sanAnt = null;
+function renderBars() {
+  document.querySelectorAll(".bar").forEach((el) => {
+    const key = el.dataset.bar;
+    const b = state[key];
+    const total = maxReal(b);
+    if (b.cur > total) b.cur = total; // ex.: o Vigor foi reduzido
+    el.querySelector(".bar-val").textContent = b.cur + " / " + total;
+    el.querySelector(".bar-fill").style.width =
+      (total > 0 ? (b.cur / total) * 100 : 0) + "%";
+
+    let st = "";
+    if (key === "pv" && b.cur <= PV_CRITICO) st = "critico";
+    if (key === "san") st = sanState();
+    el.dataset.state = st;
+    el.querySelector(".bar-state").textContent = STATE_LABELS[st] || "";
+  });
+
+  // Efeitos no ícone do personagem
+  const san = sanState();
+  // Som só ao ENTRAR em Tremor ou Obsessão (não ao abrir a ficha nem ao sair)
+  if (sanAnt !== null && san !== sanAnt && (san === "tremor" || san === "obsessao"))
+    tocarAudio(san);
+  sanAnt = san;
+  avatarBtn.classList.toggle("shake", san === "tremor");
+  avatarBtn.classList.toggle("obsessed", san === "obsessao");
+}
+
+/* ========================================================================
+   06 · PERÍCIAS
+   Configuração de dado de cada perícia e lista na ficha.
+   ======================================================================== */
+
+function periciaCfg(p) {
+  const o = state.pericias[p.id] || {};
+  return {
+    qtd: o.qtd ?? 1,
+    dado: o.dado ?? null,
+    bonus: o.bonus ?? 0,
+  };
+}
+
+function formatDado(c) {
+  const b = c.bonus ? (c.bonus > 0 ? "+" : "-") + Math.abs(c.bonus) : "";
+  return c.dado ? c.qtd + c.dado + b : b || "sem rolagem";
+}
+
+function renderPericias() {
+  const box = document.getElementById("pericias");
+  box.innerHTML = "";
+  PERICIAS.forEach((p) => {
+    const it = ITEMS[p.attr] || { abbr: "?", cssVar: "--muted" };
+    const row = document.createElement("button");
+    row.type = "button";
+    row.className = "pericia";
+    row.style.setProperty("--c", "var(" + it.cssVar + ")");
+    const cfg = periciaCfg(p);
+    const nome = document.createElement("span");
+    nome.className = "pericia-nome";
+    nome.textContent = p.nome;
+    const attr = document.createElement("span");
+    attr.className = "pericia-attr";
+    attr.textContent = it.abbr;
+    const dado = document.createElement("span");
+    dado.className = "pericia-dado roll";
+    dado.setAttribute("role", "img");
+    dado.setAttribute("aria-label", formatDado(cfg));
+    dado.innerHTML = rollHTML(cfg, true);
+    dado.classList.toggle("roll-many", !!cfg.dado && cfg.qtd >= 4 && cfg.qtd <= 5);
+    row.append(nome, attr, dado);
+    row.addEventListener("click", () => openPericia(p));
+    box.appendChild(row);
+  });
+}
+
+/* ========================================================================
+   07 · POPUP DE EDIÇÃO
+   Um único popup edita barras, atributos e perícias.
+   ======================================================================== */
+
+/* ----- Elementos e estado ----- */
+const modal = document.getElementById("modal");
+const sheet = document.getElementById("sheet");
+const curInput = document.getElementById("curInput");
+const maxInput = document.getElementById("maxInput");
+let editing = null;
+let editingPericia = null;
+let valorAntes = 0; // valor atual do que está sendo editado, para detectar ganho/perda
+
+const diceFields = document.getElementById("diceFields");
+const dicePicker = document.getElementById("dicePicker");
+const dicePreview = document.getElementById("dicePreview");
+const qtdInput = document.getElementById("qtdInput");
+const bonusInput = document.getElementById("bonusInput");
+
+/* ----- Barras e atributos ----- */
+function clampBar(b) {
+  if ("max" in b) {
+    b.max = Math.max(1, Math.round(b.max) || 1);
+    b.cur = Math.min(maxReal(b), Math.max(0, Math.round(b.cur) || 0));
+  } else {
+    b.cur = Math.max(0, Math.round(b.cur) || 0);
+  }
+}
+
+function syncModal() {
+  const b = state[editing];
+  curInput.value = b.cur;
+  maxInput.value = b.max ?? "";
+  const extra = editing === "pv" ? pvExtra() : 0;
+  document.querySelector("#maxField label").textContent = extra
+    ? "Valor máximo (base) · +" + extra + " do Vigor"
+    : "Valor máximo";
+  // Sons: perder PV; ganhar atributo / ponto oculto
+  if (editing === "pv" && b.cur < valorAntes) tocarAudio("perdeVida");
+  else if (editing !== "pv" && editing !== "san" && b.cur > valorAntes)
+    tocarAudio("ganhaAtributo");
+  valorAntes = b.cur;
+  renderBars();
+  renderAttrs();
+  const barEl = document.querySelector('.bar[data-bar="' + editing + '"]');
+  if (barEl)
+    sheet.style.setProperty(
+      "--c",
+      getComputedStyle(barEl).getPropertyValue("--c").trim(),
+    );
+  save();
+}
+
+function openModal(key) {
+  editing = key;
+  const isBar = key === "pv" || key === "san";
+  document.getElementById("modalTitle").textContent = isBar
+    ? TITLES[key]
+    : ITEMS[key].name;
+  sheet.style.setProperty(
+    "--c",
+    isBar ? "var(--bar-" + key + ")" : "var(" + ITEMS[key].cssVar + ")",
+  );
+  editingPericia = null;
+  valorAntes = state[key].cur; // abrir o popup não conta como ganho/perda
+  document.getElementById("curField").style.display = "";
+  document.getElementById("diceFields").style.display = "none";
+  document.getElementById("maxField").style.display = isBar ? "" : "none";
+  document.getElementById("curLabel").textContent = isBar
+    ? "Valor atual"
+    : "Valor";
+  syncModal();
+  modal.classList.add("open");
+}
+
+function closeModal() {
+  modal.classList.remove("open");
+  editing = null;
+  editingPericia = null;
+}
+
+document
+  .querySelectorAll(".bar")
+  .forEach((el) =>
+    el.addEventListener("click", () => openModal(el.dataset.bar)),
+  );
+
+document
+  .querySelectorAll(".attr")
+  .forEach((el) =>
+    el.addEventListener("click", () => openModal(el.dataset.attr)),
+  );
+
+sheet.querySelectorAll("[data-act]").forEach((btn) =>
+  btn.addEventListener("click", () => {
+    const b = state[editing];
+    const act = btn.dataset.act;
+    if (act === "cur+") b.cur += 1;
+    if (act === "cur-") b.cur -= 1;
+    if (act === "max+") b.max += 1;
+    if (act === "max-") b.max -= 1;
+    clampBar(b);
+    syncModal();
+  }),
+);
+
+curInput.addEventListener("change", () => {
+  const b = state[editing];
+  b.cur = parseInt(curInput.value, 10);
+  clampBar(b);
+  syncModal();
+});
+maxInput.addEventListener("change", () => {
+  const b = state[editing];
+  b.max = parseInt(maxInput.value, 10);
+  clampBar(b);
+  syncModal();
+});
+
+/* ----- Perícias (dado e bônus) ----- */
+DADOS.forEach((d) => {
+  const b = document.createElement("button");
+  b.type = "button";
+  b.dataset.dado = d;
+  b.setAttribute("aria-label", d);
+  b.innerHTML = dieSVG(d);
+  b.addEventListener("click", () =>
+    setPericia({ dado: periciaCfg(editingPericia).dado === d ? null : d }),
+  );
+  dicePicker.appendChild(b);
+});
+
+function clampInt(v, min, max, fallback) {
+  v = Math.round(Number(v));
+  if (Number.isNaN(v)) v = fallback;
+  return Math.min(max, Math.max(min, v));
+}
+
+function syncPericia() {
+  const cfg = periciaCfg(editingPericia);
+  qtdInput.value = cfg.qtd;
+  bonusInput.value = cfg.bonus;
+  dicePreview.innerHTML = rollHTML(cfg);
+  dicePreview.setAttribute("aria-label", formatDado(cfg));
+  document.getElementById("qtdField").style.display = cfg.dado ? "" : "none";
+  dicePicker
+    .querySelectorAll("button")
+    .forEach((b) =>
+      b.classList.toggle("active", b.dataset.dado === (cfg.dado || "")),
+    );
+  renderPericias();
+  save();
+}
+
+function setPericia(patch) {
+  const cfg = { ...periciaCfg(editingPericia), ...patch };
+  cfg.qtd = clampInt(cfg.qtd, 1, 99, 1);
+  cfg.bonus = clampInt(cfg.bonus, -99, 99, 0);
+  state.pericias[editingPericia.id] = cfg;
+  syncPericia();
+}
+
+function openPericia(p) {
+  const it = ITEMS[p.attr] || { cssVar: "--muted" };
+  editing = null;
+  editingPericia = p;
+  document.getElementById("modalTitle").textContent = p.nome;
+  sheet.style.setProperty("--c", "var(" + it.cssVar + ")");
+  document.getElementById("curField").style.display = "none";
+  document.getElementById("maxField").style.display = "none";
+  diceFields.style.display = "";
+  syncPericia();
+  modal.classList.add("open");
+}
+
+diceFields.querySelectorAll("[data-dact]").forEach((btn) =>
+  btn.addEventListener("click", () => {
+    const cfg = periciaCfg(editingPericia);
+    const act = btn.dataset.dact;
+    if (act === "qtd+") setPericia({ qtd: cfg.qtd + 1 });
+    if (act === "qtd-") setPericia({ qtd: cfg.qtd - 1 });
+    if (act === "bonus+") setPericia({ bonus: cfg.bonus + 1 });
+    if (act === "bonus-") setPericia({ bonus: cfg.bonus - 1 });
+  }),
+);
+qtdInput.addEventListener("change", () =>
+  setPericia({ qtd: qtdInput.value }),
+);
+bonusInput.addEventListener("change", () =>
+  setPericia({ bonus: bonusInput.value }),
+);
+
+/* ----- Fechar o popup ----- */
+document.getElementById("closeBtn").addEventListener("click", closeModal);
+modal.addEventListener("click", (e) => {
+  if (e.target === modal) closeModal();
+});
+
+/* ========================================================================
+   08 · VÍNCULOS PARANORMAIS
+   Vínculos que ligam o personagem aos pontos ocultos.
+   ======================================================================== */
+
+/* ----- Elementos da página ----- */
+const paraGrid = document.getElementById("paraGrid");
+const paraModal = document.getElementById("paraModal");
+const paraBind = document.getElementById("paraBind");
+let paraOpen = null;
+
+/* ----- Lista ----- */
+function renderParanormal() {
+  paraGrid.innerHTML = "";
+  PARANORMAL.forEach((p) => {
+    const bound = !!state.paranormal[p.id];
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = "para" + (bound ? " bound" : "");
+    b.style.setProperty("--c", itemColor(p.ponto));
+    b.innerHTML =
+      '<span class="para-circle">' +
+      p.icone +
+      '<span class="para-tag">' +
+      ICON_CHECK +
+      "</span></span>";
+    const name = document.createElement("span");
+    name.className = "para-name";
+    name.textContent = p.nome;
+    b.appendChild(name);
+    b.addEventListener("click", () => openPara(p.id));
+    paraGrid.appendChild(b);
+  });
+  // Destaca o ponto oculto ligado a cada vínculo ativo
+  document.querySelectorAll("#radar-hidden .attr").forEach((el) => {
+    const on = PARANORMAL.some(
+      (p) => p.ponto === el.dataset.attr && state.paranormal[p.id],
+    );
+    el.classList.toggle("bound", on);
+  });
+}
+
+/* ----- Popup ----- */
+function syncPara() {
+  const p = PARANORMAL.find((x) => x.id === paraOpen);
+  if (!p) return;
+  const bound = !!state.paranormal[p.id];
+  paraBind.textContent = bound ? "Desvincular" : "Vincular";
+  paraBind.classList.toggle("ghost", bound);
+}
+
+function openPara(id) {
+  const p = PARANORMAL.find((x) => x.id === id);
+  paraOpen = id;
+  paraModal.style.setProperty("--c", itemColor(p.ponto));
+  document.getElementById("paraBig").innerHTML = p.icone;
+  document.getElementById("paraTitle").textContent = p.nome;
+  document.getElementById("paraPoint").textContent =
+    "Ponto oculto: " + ITEMS[p.ponto].name;
+  document.getElementById("paraDesc").textContent = p.descricao;
+  syncPara();
+  paraModal.classList.add("open");
+}
+
+function closePara() {
+  paraModal.classList.remove("open");
+  paraOpen = null;
+}
+
+paraBind.addEventListener("click", () => {
+  if (!state.paranormal[paraOpen]) tocarAudio("vincular"); // só ao vincular, não ao desvincular
+  state.paranormal[paraOpen] = !state.paranormal[paraOpen];
+  save();
+  renderParanormal();
+  closePara();
+});
+paraModal.addEventListener("click", (e) => {
+  if (e.target === paraModal) closePara();
+});
+
+/* ========================================================================
+   09 · VÍNCULOS SOCIAIS
+   Pessoas importadas por .json, com medidor de proximidade.
+   ======================================================================== */
+
+/* ----- Elementos da página ----- */
+const socialList = document.getElementById("socialList");
+const socialAddBtn = document.getElementById("socialAdd");
+const mqDesk = window.matchMedia(
+  "(min-width: 1100px) and (min-height: 600px)",
+);
+const socialFile = document.getElementById("socialFile");
+
+/* ----- Cor de destaque ----- */
+// Vem do arquivo importado; sem ela, sorteia uma cor livre da paleta
+const corValida = (c) => typeof c === "string" && /^#[0-9a-f]{6}$/i.test(c);
+function corAleatoria() {
+  const usadas = state.social.map((x) => x.cor);
+  const livres = PALETA.filter((c) => !usadas.includes(c));
+  const base = livres.length ? livres : PALETA;
+  return base[Math.floor(Math.random() * base.length)];
+}
+
+/* ----- Cartões ----- */
+function renderSocial() {
+  socialList.innerHTML = "";
+  state.social.forEach((s) => {
+    const est = SOCIAL_ESTAGIOS[s.nivel - 1] || SOCIAL_ESTAGIOS[0];
+    const card = document.createElement("div");
+    card.className = "social";
+    card.style.setProperty("--hc", est.cor);
+    if (!corValida(s.cor)) {
+      s.cor = corAleatoria();
+      save();
+    }
+    card.style.setProperty("--ac", s.cor);
+
+    // Imagem e nome vêm do arquivo importado e não podem ser editados aqui
+    const av = document.createElement("div");
+    av.className = "social-avatar";
+    if (s.img) {
+      const im = document.createElement("img");
+      im.src = s.img;
+      im.alt = "";
+      av.appendChild(im);
+    } else av.innerHTML = ICON_PERSON;
+
+    const main = document.createElement("div");
+    main.className = "social-main";
+    const name = document.createElement("div");
+    name.className = "social-name";
+    name.textContent = s.nome || "Sem nome";
+
+    const row = document.createElement("div");
+    row.className = "hearts-row";
+    for (let i = 1; i <= 5; i++) {
+      const h = document.createElement("button");
+      h.type = "button";
+      h.className =
+        "heart" + (i <= s.nivel ? " on" : "") + (s.nivel === 5 ? " glow" : "");
+      h.innerHTML = ICON_HEART;
+      h.setAttribute("aria-label", SOCIAL_ESTAGIOS[i - 1].nome);
+      h.addEventListener("click", () => {
+        if (i > s.nivel) tocarAudio("coracao");
+        else if (i < s.nivel) tocarAudio("perdeCoracao");
+        s.nivel = i;
+        save();
+        renderSocial();
+      });
+      row.appendChild(h);
+    }
+    const stage = document.createElement("span");
+    stage.className = "social-stage";
+    stage.textContent = est.nome;
+    row.appendChild(stage);
+
+    main.append(name, row);
+
+    const del = document.createElement("button");
+    del.type = "button";
+    del.className = "social-del";
+    del.setAttribute("aria-label", "Remover");
+    del.innerHTML = ICON_X;
+    del.addEventListener("click", () => {
+      pedirConfirmacao(
+        "Remover " + (s.nome || "este vínculo") + " da ficha?",
+        () => {
+          state.social = state.social.filter((x) => x.id !== s.id);
+          save();
+          renderSocial();
+        },
+      );
+    });
+
+    card.append(av, main, del);
+    card.title = s.nome;
+    // No desktop só o ícone aparece; tocar nele abre as opções
+    card.addEventListener("click", () => {
+      if (mqDesk.matches) abrirSocial(s.id);
+    });
+    socialList.appendChild(card);
+  });
+  // O botão de importar fica na próxima posição livre
+  socialList.appendChild(socialAddBtn);
+}
+
+/* ----- Popup do vínculo ----- */
+const socialModal = document.getElementById("socialModal");
+let socialOpen = null;
+function syncSocial() {
+  const s = state.social.find((x) => x.id === socialOpen);
+  if (!s) return fecharSocial();
+  const est = SOCIAL_ESTAGIOS[s.nivel - 1] || SOCIAL_ESTAGIOS[0];
+  socialModal.style.setProperty("--c", est.cor);
+  socialModal.style.setProperty("--hc", est.cor);
+  socialModal.style.setProperty("--ac", s.cor);
+  const big = document.getElementById("socialBig");
+  big.innerHTML = "";
+  if (s.img) {
+    const im = document.createElement("img");
+    im.src = s.img;
+    im.alt = "";
+    big.appendChild(im);
+  } else big.innerHTML = ICON_PERSON;
+  document.getElementById("socialTitle").textContent =
+    s.nome || "Sem nome";
+  document.getElementById("socialStage").textContent = est.nome;
+  const hearts = document.getElementById("socialHearts");
+  hearts.innerHTML = "";
+  for (let i = 1; i <= 5; i++) {
+    const h = document.createElement("button");
+    h.type = "button";
+    h.className =
+      "heart" + (i <= s.nivel ? " on" : "") + (s.nivel === 5 ? " glow" : "");
+    h.innerHTML = ICON_HEART;
+    h.setAttribute("aria-label", SOCIAL_ESTAGIOS[i - 1].nome);
+    h.addEventListener("click", () => {
+      if (i > s.nivel) tocarAudio("coracao");
+      else if (i < s.nivel) tocarAudio("perdeCoracao");
+      s.nivel = i;
+      save();
+      renderSocial();
+      syncSocial();
+    });
+    hearts.appendChild(h);
+  }
+}
+function abrirSocial(id) {
+  socialOpen = id;
+  socialModal.classList.add("open");
+  syncSocial();
+}
+function fecharSocial() {
+  socialModal.classList.remove("open");
+  socialOpen = null;
+}
+document.getElementById("socialDone").addEventListener("click", fecharSocial);
+socialModal.addEventListener("click", (e) => {
+  if (e.target === socialModal) fecharSocial();
+});
+document.getElementById("socialRemove").addEventListener("click", () => {
+  const s = state.social.find((x) => x.id === socialOpen);
+  if (!s) return;
+  fecharSocial();
+  pedirConfirmacao(
+    "Remover " + (s.nome || "este vínculo") + " da ficha?",
+    () => {
+      state.social = state.social.filter((x) => x.id !== s.id);
+      save();
+      renderSocial();
+    },
+  );
+});
+
+/* ----- Importação (.json do editor de vínculos) ----- */
+function lerVinculos(data) {
+  let lista = [];
+  if (Array.isArray(data)) lista = data;
+  else if (data && Array.isArray(data.vinculos)) lista = data.vinculos;
+  else if (data && typeof data === "object") lista = [data];
+  return lista
+    .filter((v) => v && typeof v.nome === "string")
+    .map((v) => ({
+      id:
+        typeof v.id === "string" && v.id
+          ? v.id.slice(0, 60)
+          : "i" + Date.now() + Math.random().toString(36).slice(2, 6),
+      nome: v.nome.trim().slice(0, 60),
+      img:
+        typeof v.img === "string" && /^data:image\//.test(v.img)
+          ? v.img
+          : "",
+      cor: corValida(v.cor) ? v.cor : "",
+    }));
+}
+
+document.getElementById("socialAdd").addEventListener("click", () => {
+  socialFile.click();
+});
+
+socialFile.addEventListener("change", async () => {
+  const files = [...socialFile.files];
+  socialFile.value = "";
+  let novos = 0,
+    atualizados = 0,
+    falhas = 0;
+  for (const f of files) {
+    try {
+      const itens = lerVinculos(JSON.parse(await f.text()));
+      if (!itens.length) falhas++;
+      itens.forEach((v) => {
+        const ex = state.social.find((x) => x.id === v.id);
+        if (ex) {
+          // Já existe: atualiza nome e imagem, mantém o medidor
+          ex.nome = v.nome;
+          ex.img = v.img;
+          if (v.cor) ex.cor = v.cor;
+          atualizados++;
+        } else {
+          state.social.push({ ...v, cor: v.cor || corAleatoria(), nivel: 1 });
+          novos++;
+        }
+      });
+    } catch (e) {
+      falhas++;
+    }
+  }
+  save();
+  renderSocial();
+  const msg = [];
+  if (novos) msg.push(novos + " importado(s)");
+  if (atualizados) msg.push(atualizados + " atualizado(s)");
+  if (falhas) msg.push(falhas + " arquivo(s) inválido(s)");
+  if (msg.length) aviso(msg.join(", ") + ".");
+});
+
+/* ========================================================================
+   10 · ROLAGENS
+   Bandeja de dados, mesa de rolagem, histórico e modo re-roll.
+   ======================================================================== */
+
+(function () {
+  /* ----- Configuração e elementos da página ----- */
+  const FACES = [4, 6, 8, 10, 12, 20]; // dados da bandeja (o 7º é o bônus)
+  const TODAS = [4, 6, 8, 10, 12, 20, 100]; // inclui o d100 das perícias
+  const MAX_POR_DADO = 20;
+  const fila = {};
+  FACES.forEach((f) => (fila[f] = 0));
+
+  const arena = document.getElementById("arena");
+  const layer = document.getElementById("diceLayer");
+  const totalEl = document.getElementById("rollTotal");
+  const subEl = document.getElementById("rollSub");
+  const tray = document.getElementById("diceTray");
+  const rollBtn = document.getElementById("rollBtn");
+  const clearBtn = document.getElementById("clearBtn");
+  const attrBtn = document.getElementById("attrBtn");
+  const periciaBtn = document.getElementById("periciaBtn");
+  const reduzir = window.matchMedia("(prefers-reduced-motion: reduce)");
+
+  /* ----- Estado da mesa ----- */
+  if (!Array.isArray(state.historico)) state.historico = [];
+  const MAX_HIST = 50;
+  let rolados = []; // dados que estão na mesa (ficam até serem removidos)
+  let bonus = 0; // bônus manual (botão no fim da bandeja)
+  let bonusPericia = 0; // soma dos bônus das perícias rolagadas
+  let attrSel = null; // atributo escolhido
+  let periciaSel = null; // perícia escolhida para a próxima rolagem
+  let uid = 0;
+  let rolando = false;
+  let epoca = 0; // muda a cada troca de ficha; animações antigas se descartam
+
+  /* ----- Utilitários ----- */
+  const rand = (n) => 1 + Math.floor(Math.random() * n);
+  const sinal = (n) => (n < 0 ? "−" : "+") + Math.abs(n);
+
+  /* ----- Dado com valor sorteado ----- */
+  function dieValueSVG(faces, valor) {
+    const shape = DIE_SHAPES[faces] || DIE_SHAPES[100];
+    const y = faces === 4 ? 14.6 : 12.4;
+    return (
+      '<svg class="roll-die" viewBox="0 0 24 24" aria-hidden="true" data-die="' +
+      faces +
+      '">' +
+      shape +
+      '<text x="12" y="' +
+      y +
+      '" text-anchor="middle" dominant-baseline="central" font-weight="700" font-size="' +
+      tamanhoTexto(valor) +
+      '">' +
+      valor +
+      "</text></svg>"
+    );
+  }
+  function tamanhoTexto(valor) {
+    const n = String(valor).length;
+    return n >= 3 ? 7.2 : n === 2 ? 9.5 : 11.5;
+  }
+  function setValor(d, valor) {
+    const t = d.el.querySelector("text");
+    t.textContent = valor;
+    t.setAttribute("font-size", tamanhoTexto(valor));
+  }
+
+  /* ----- Bandeja de dados ----- */
+  const cols = {};
+  FACES.forEach((f) => {
+    const wrap = document.createElement("div");
+    wrap.className = "dt";
+    const cnt = document.createElement("button");
+    cnt.type = "button";
+    cnt.className = "dt-count";
+    cnt.addEventListener("click", () => {
+      fila[f] = 0;
+      atualizarBandeja();
+    });
+    const die = document.createElement("button");
+    die.type = "button";
+    die.className = "dt-die";
+    die.setAttribute("aria-label", "Adicionar d" + f);
+    die.innerHTML = dieSVG("d" + f);
+    die.addEventListener("click", () => {
+      if (fila[f] < MAX_POR_DADO) fila[f]++;
+      atualizarBandeja();
+    });
+    wrap.append(cnt, die);
+    tray.appendChild(wrap);
+    cols[f] = { wrap, cnt };
+  });
+
+  // Botão de bônus (no lugar do último dado)
+  const bonusWrap = document.createElement("div");
+  bonusWrap.className = "dt";
+  const bonusCnt = document.createElement("button");
+  bonusCnt.type = "button";
+  bonusCnt.className = "dt-count";
+  bonusCnt.addEventListener("click", () => setBonus(0));
+  const bonusDie = document.createElement("button");
+  bonusDie.type = "button";
+  bonusDie.className = "dt-die bonus";
+  bonusDie.setAttribute("aria-label", "Adicionar bônus");
+  bonusDie.textContent = "±";
+  bonusWrap.append(bonusCnt, bonusDie);
+  tray.appendChild(bonusWrap);
+
+  function atualizarBandeja() {
+    let total = 0;
+    FACES.forEach((f) => {
+      const c = cols[f];
+      total += fila[f];
+      c.wrap.classList.toggle("on", fila[f] > 0);
+      c.cnt.textContent = fila[f];
+      c.cnt.setAttribute(
+        "aria-label",
+        fila[f] + "× d" + f + " — tocar para zerar",
+      );
+    });
+    bonusWrap.classList.toggle("on", bonus !== 0);
+    bonusCnt.textContent = sinal(bonus);
+    bonusCnt.setAttribute("aria-label", "Bônus " + sinal(bonus) + " — tocar para zerar");
+    const pc = cfgPericia();
+    const off = (total === 0 && !pc.qtd && !pc.bonus) || rolando;
+    rollBtn.classList.toggle("off", off);
+    rollBtn.setAttribute("aria-disabled", off);
+    clearBtn.disabled = rolando || (!rolados.length && !bonusPericia);
+    periciaBtn.disabled = rolando;
+  }
+
+  /* ----- Perícia selecionada ----- */
+  function cfgPericia() {
+    if (!periciaSel) return { faces: 0, qtd: 0, bonus: 0 };
+    const c = periciaCfg(periciaSel);
+    const faces = c.dado ? parseInt(c.dado.replace(/\D/g, ""), 10) : 0;
+    return { faces, qtd: faces ? c.qtd : 0, bonus: c.bonus };
+  }
+  function atualizarPericiaBtn() {
+    periciaBtn.innerHTML = "";
+    periciaBtn.classList.toggle("on", !!periciaSel);
+    if (!periciaSel) {
+      periciaBtn.style.removeProperty("--c");
+      periciaBtn.textContent = "Perícia";
+      return;
+    }
+    const it = ITEMS[periciaSel.attr] || { abbr: "?", cssVar: "--muted" };
+    periciaBtn.style.setProperty("--c", "var(" + it.cssVar + ")");
+    const nome = document.createElement("span");
+    nome.textContent = periciaSel.nome;
+    periciaBtn.append(nome);
+  }
+
+  /* ----- Atributo selecionado ----- */
+  function atualizarAttrBtn() {
+    attrBtn.innerHTML = "";
+    attrBtn.classList.toggle("on", !!attrSel);
+    if (!attrSel) {
+      attrBtn.style.removeProperty("--c");
+      attrBtn.textContent = "Atributo";
+      return;
+    }
+    const it = ITEMS[attrSel];
+    attrBtn.style.setProperty("--c", "var(" + it.cssVar + ")");
+    const nome = document.createElement("span");
+    nome.textContent = it.name;
+    const tag = document.createElement("span");
+    tag.className = "act-tag";
+    tag.textContent = sinal(state[attrSel].cur);
+    attrBtn.append(nome, tag);
+  }
+
+  /* ----- Painel central (total e resumo) ----- */
+  function resumo(lista) {
+    return TODAS.map((f) => {
+      const n = lista.filter((d) => d.faces === f).length;
+      return n ? n + "d" + f : "";
+    })
+      .filter(Boolean)
+      .join(" + ");
+  }
+  function valorAttr() {
+    return attrSel ? state[attrSel].cur || 0 : 0;
+  }
+  function textoSub() {
+    const partes = [];
+    if (rolados.length) partes.push(resumo(rolados));
+    if (attrSel) partes.push(ITEMS[attrSel].abbr + " " + sinal(valorAttr()));
+    const extra = bonus + bonusPericia;
+    if (extra) partes.push(sinal(extra));
+    return partes.join(" · ");
+  }
+  function atualizarCentro() {
+    atualizarAttrBtn();
+    atualizarPericiaBtn();
+    if (!rolados.length && !bonusPericia) {
+      totalEl.textContent = "—";
+      totalEl.classList.add("idle");
+      subEl.textContent = attrSel || bonus ? textoSub() : "Escolha os dados";
+      atualizarBandeja();
+      return;
+    }
+    totalEl.classList.remove("idle");
+    totalEl.textContent =
+      rolados.reduce((a, d) => a + d.value, 0) +
+      valorAttr() +
+      bonus +
+      bonusPericia;
+    subEl.textContent = textoSub();
+    atualizarBandeja();
+  }
+
+  function setBonus(v) {
+    bonus = Math.min(99, Math.max(-99, Math.round(Number(v)) || 0));
+    if (rolando) return atualizarBandeja();
+    atualizarCentro();
+  }
+
+  /* ----- Posicionamento dos dados na mesa ----- */
+  function tamanho(total) {
+    const W = arena.clientWidth || 320;
+    return Math.max(
+      26,
+      Math.min(0.17 * W, 0.17 * W * Math.sqrt(6 / total)),
+    );
+  }
+  function posicionar(n, fixos, s) {
+    const W = arena.clientWidth || 320;
+    const rmax = 0.4527 * W - s * 0.72; // centro do dado até a borda
+    const rmin = Math.min(rmax * 0.72, 0.19 * W + s * 0.6); // área do total
+    const pts = fixos.slice();
+    const novos = [];
+    let folga = 0.95;
+    for (let i = 0; i < n; i++) {
+      let aceito = null;
+      let melhor = null;
+      let melhorDist = -1;
+      for (let t = 0; t < 120; t++) {
+        const a = Math.random() * Math.PI * 2;
+        const r = Math.sqrt(
+          Math.random() * (rmax * rmax - rmin * rmin) + rmin * rmin,
+        );
+        const p = { x: r * Math.cos(a), y: r * Math.sin(a) };
+        const dist = pts.length
+          ? Math.min(...pts.map((q) => Math.hypot(q.x - p.x, q.y - p.y)))
+          : Infinity;
+        if (dist >= s * folga) {
+          aceito = p;
+          break;
+        }
+        if (dist > melhorDist) {
+          melhorDist = dist;
+          melhor = p;
+        }
+        if (t === 60) folga *= 0.85; // aperta se estiver cheio
+      }
+      const p = aceito || melhor;
+      pts.push(p);
+      novos.push(p);
+    }
+    return { W, pts: novos };
+  }
+
+  /* ----- Histórico ----- */
+  const histList = document.getElementById("histList");
+  const histClear = document.getElementById("histClear");
+  const chip = (txt, cor, peq) => {
+    const c = document.createElement("span");
+    c.className = "h-chip";
+    if (cor) c.style.setProperty("--c", cor);
+    if (peq) {
+      const sm = document.createElement("small");
+      sm.textContent = peq;
+      c.append(sm);
+    }
+    c.append(document.createTextNode(txt));
+    return c;
+  };
+  function horaHist(t) {
+    const d = new Date(t);
+    const hm = d.toLocaleTimeString("pt-BR", {
+      hour: "2-digit",
+      minute: "2-digit",
+    });
+    if (d.toDateString() === new Date().toDateString()) return hm;
+    return (
+      d.toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit" }) +
+      " " +
+      hm
+    );
+  }
+  function renderHist() {
+    histList.innerHTML = "";
+    histClear.style.visibility = state.historico.length ? "" : "hidden";
+    if (!state.historico.length) {
+      const v = document.createElement("div");
+      v.className = "hist-empty";
+      v.textContent = "Nenhuma rolagem ainda";
+      histList.appendChild(v);
+      return;
+    }
+    state.historico.forEach((h) => {
+      const row = document.createElement("div");
+      row.className = "hist-item";
+      const main = document.createElement("div");
+      main.className = "hist-main";
+      const top = document.createElement("div");
+      top.className = "hist-top";
+      const hora = document.createElement("span");
+      hora.className = "hist-hora";
+      hora.textContent = horaHist(h.t);
+      if (h.nome && h.nome !== "Rolagem") {
+        const nome = document.createElement("span");
+        nome.className = "hist-nome";
+        nome.textContent = h.nome;
+        top.append(nome);
+      } else hora.style.marginLeft = "0";
+      top.append(hora);
+      const dados = document.createElement("div");
+      dados.className = "hist-dice";
+      dados.innerHTML = h.dados.map((d) => dieValueSVG(d.f, d.v)).join("");
+      const chips = document.createElement("div");
+      chips.className = "hist-chips";
+      if (h.attr)
+        chips.appendChild(
+          chip(sinal(h.attr.val), "var(" + h.attr.cor + ")", h.attr.abbr),
+        );
+      if (h.bonus) chips.appendChild(chip(sinal(h.bonus), null, "bônus"));
+      main.append(top);
+      if (h.dados.length) main.append(dados);
+      main.append(chips);
+      const total = document.createElement("div");
+      total.className = "hist-total";
+      total.textContent = h.total;
+      row.append(main, total);
+      histList.appendChild(row);
+    });
+  }
+  function registrar(h) {
+    state.historico.unshift(h);
+    if (state.historico.length > MAX_HIST) state.historico.length = MAX_HIST;
+    save();
+    renderHist();
+  }
+  histClear.addEventListener("click", () => {
+    state.historico = [];
+    save();
+    renderHist();
+  });
+
+  /* ----- Rolagem ----- */
+  function lancar(lista, nome, bonusPer) {
+    if (rolando || !lista.length) return;
+    const snap = {
+      attr: attrSel
+        ? {
+          abbr: ITEMS[attrSel].abbr,
+          cor: ITEMS[attrSel].cssVar,
+          val: valorAttr(),
+        }
+        : null,
+      bonus: bonus + (bonusPer || 0),
+    };
+    const novos = lista.map((f) => ({ id: ++uid, faces: f, value: rand(f) }));
+
+    rolando = true;
+    tocarAudio("jogarDado");
+    const s = tamanho(rolados.length + novos.length);
+    const { W, pts } = posicionar(
+      novos.length,
+      rolados.map((d) => d.p),
+      s,
+    );
+    rolados.forEach((d) => (d.el.style.width = d.el.style.height = s + "px"));
+
+    const antigos = rolados.slice();
+    rolados = antigos.concat(novos);
+    totalEl.classList.remove("idle");
+    totalEl.textContent = "···";
+    subEl.textContent = textoSub();
+    atualizarBandeja();
+
+    const ep = epoca;
+    let feitos = 0;
+    const concluir = () => {
+      if (ep !== epoca) return;
+      rolando = false;
+      atualizarCentro();
+      // Máximo tem prioridade sobre mínimo; qualquer um dos dois substitui o som de resultado
+      const temMax = novos.some((d) => d.value === d.faces);
+      const temMin = novos.some((d) => d.value === 1);
+      tocarAudio(temMax ? "dadoMaximo" : temMin ? "dadoMinimo" : "resultadoDado");
+      registrar({
+        t: Date.now(),
+        nome: nome || "Rolagem",
+        dados: novos.map((d) => ({ f: d.faces, v: d.value })),
+        attr: snap.attr,
+        bonus: snap.bonus,
+        total:
+          novos.reduce((a, d) => a + d.value, 0) +
+          (snap.attr ? snap.attr.val : 0) +
+          snap.bonus,
+      });
+    };
+
+    novos.forEach((d, i) => {
+      const p = pts[i];
+      d.p = p;
+      const el = document.createElement("button");
+      el.type = "button";
+      el.className = "die-out";
+      el.style.left = 50 + (p.x / W) * 100 + "%";
+      el.style.top = 50 + (p.y / W) * 100 + "%";
+      el.style.width = el.style.height = s + "px";
+      const rot = Math.round(Math.random() * 40 - 20);
+      el.innerHTML =
+        '<span class="die-in" style="--fx:' +
+        (W / 2 - (W / 2 + p.x)).toFixed(0) +
+        "px;--fy:" +
+        (W * 1.25 - (W / 2 + p.y)).toFixed(0) +
+        "px;--rot:" +
+        rot +
+        'deg">' +
+        dieValueSVG(d.faces, d.value) +
+        "</span>";
+      el.setAttribute(
+        "aria-label",
+        "d" + d.faces + ": " + d.value + ". Tocar para remover",
+      );
+      el.addEventListener("click", () => remover(d));
+      d.el = el;
+      layer.appendChild(el);
+
+      const fim = () => {
+        if (ep !== epoca) return;
+        setValor(d, d.value);
+        el.classList.add("pousou");
+        if (++feitos === novos.length) concluir();
+      };
+      if (reduzir.matches) return fim();
+      const t0 = performance.now();
+      const dur = 620 + Math.random() * 300;
+      const iv = setInterval(() => {
+        if (performance.now() - t0 >= dur) {
+          clearInterval(iv);
+          fim();
+        } else setValor(d, rand(d.faces));
+      }, 70);
+    });
+  }
+
+  function rolar() {
+    if (rolando) return;
+    const lista = [];
+    FACES.forEach((f) => {
+      for (let i = 0; i < fila[f]; i++) lista.push(f);
+    });
+    const pc = cfgPericia();
+    for (let i = 0; i < pc.qtd; i++) lista.push(pc.faces);
+    if (!lista.length && !pc.bonus) {
+      if (periciaSel) aviso("Essa perícia ainda não tem rolagem configurada");
+      return;
+    }
+    if (reroll) {
+      rolados = [];
+      bonusPericia = 0;
+      layer.innerHTML = "";
+    }
+    const nome = periciaSel ? periciaSel.nome : "";
+    if (!lista.length) {
+      bonusPericia += pc.bonus;
+      atualizarCentro();
+      tocarAudio("resultadoDado");
+      const a = attrSel
+        ? { abbr: ITEMS[attrSel].abbr, cor: ITEMS[attrSel].cssVar, val: valorAttr() }
+        : null;
+      registrar({
+        t: Date.now(),
+        nome,
+        dados: [],
+        attr: a,
+        bonus: bonus + pc.bonus,
+        total: (a ? a.val : 0) + bonus + pc.bonus,
+      });
+      return;
+    }
+    bonusPericia += pc.bonus;
+    lancar(lista, nome, pc.bonus);
+  }
+
+  function remover(d) {
+    if (rolando || !d.el.isConnected) return;
+    rolados = rolados.filter((x) => x !== d);
+    d.el.classList.add("saindo");
+    setTimeout(() => d.el.remove(), 170);
+    atualizarCentro();
+  }
+
+  function limpar() {
+    if (rolando) return;
+    rolados = [];
+    bonusPericia = 0;
+    layer.innerHTML = "";
+    atualizarCentro();
+  }
+
+  /* ----- Seletor de atributo e perícia ----- */
+  const pickModal = document.getElementById("pickModal");
+  const pickSheet = document.getElementById("pickSheet");
+  const pickTitle = document.getElementById("pickTitle");
+  const pickList = document.getElementById("pickList");
+  const fecharPick = () => pickModal.classList.remove("open");
+  document.getElementById("pickClose").addEventListener("click", fecharPick);
+  pickModal.addEventListener("click", (e) => {
+    if (e.target === pickModal) fecharPick();
+  });
+
+  function item(cor, nome, tag, extra, onClick, ativo) {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = "pick-item" + (ativo ? " active" : "");
+    b.style.setProperty("--c", cor);
+    const n = document.createElement("span");
+    n.className = "pick-nome";
+    n.textContent = nome;
+    b.appendChild(n);
+    if (tag) {
+      const t = document.createElement("span");
+      t.className = "pick-tag";
+      t.textContent = tag;
+      b.appendChild(t);
+    }
+    if (extra) b.appendChild(extra);
+    b.addEventListener("click", onClick);
+    pickList.appendChild(b);
+  }
+
+  attrBtn.addEventListener("click", () => {
+    pickTitle.textContent = "Escolher atributo";
+    pickList.innerHTML = "";
+    item("var(--muted)", "Nenhum", "", null, () => {
+      attrSel = null;
+      fecharPick();
+      atualizarCentro();
+    }, !attrSel);
+    Object.keys(ITEMS).forEach((k) => {
+      const v = document.createElement("span");
+      v.className = "pick-val";
+      v.textContent = state[k].cur;
+      item("var(" + ITEMS[k].cssVar + ")", ITEMS[k].name, ITEMS[k].abbr, v, () => {
+        attrSel = k;
+        fecharPick();
+        atualizarCentro();
+      }, attrSel === k);
+    });
+    pickModal.classList.add("open");
+  });
+
+  periciaBtn.addEventListener("click", () => {
+    if (rolando) return;
+    pickTitle.textContent = "Escolher perícia";
+    pickList.innerHTML = "";
+    item("var(--muted)", "Nenhuma", "", null, () => {
+      periciaSel = null;
+      fecharPick();
+      atualizarCentro();
+    }, !periciaSel);
+    PERICIAS.forEach((p) => {
+      const it = ITEMS[p.attr] || { abbr: "?", cssVar: "--muted" };
+      const c = periciaCfg(p);
+      const r = document.createElement("span");
+      r.className = "roll";
+      r.innerHTML = rollHTML(c, false);
+      item("var(" + it.cssVar + ")", p.nome, it.abbr, r, () => {
+        periciaSel = p;
+        fecharPick();
+        atualizarCentro();
+      }, periciaSel && periciaSel.id === p.id);
+    });
+    pickModal.classList.add("open");
+  });
+
+  /* ----- Popup de bônus ----- */
+  const bonusModal = document.getElementById("bonusModal");
+  const bonusInput = document.getElementById("bonusRollInput");
+  bonusDie.addEventListener("click", () => {
+    bonusInput.value = bonus;
+    bonusModal.classList.add("open");
+  });
+  bonusModal.querySelectorAll("[data-bact]").forEach((b) =>
+    b.addEventListener("click", () => {
+      setBonus(bonus + (b.dataset.bact === "+" ? 1 : -1));
+      bonusInput.value = bonus;
+    }),
+  );
+  bonusInput.addEventListener("change", () => {
+    setBonus(bonusInput.value);
+    bonusInput.value = bonus;
+  });
+  const fecharBonus = () => bonusModal.classList.remove("open");
+  document.getElementById("bonusDone").addEventListener("click", fecharBonus);
+  bonusModal.addEventListener("click", (e) => {
+    if (e.target === bonusModal) fecharBonus();
+  });
+
+  /* ----- Modo re-roll ----- */
+  const iconeRolar = rollBtn.innerHTML;
+  let reroll = false;
+  let segurou = false;
+  let holdTimer = null;
+  function alternarReroll() {
+    reroll = !reroll;
+    rollBtn.classList.toggle("reroll", reroll);
+    rollBtn.innerHTML = reroll ? ICONE_REROLL : iconeRolar;
+    rollBtn.setAttribute(
+      "aria-label",
+      reroll ? "Re-rolar (limpa e rola de novo)" : "Rolar dados",
+    );
+    if (navigator.vibrate) navigator.vibrate(30);
+    aviso(
+      reroll
+        ? "Modo re-roll: cada rolagem limpa a mesa"
+        : "Modo normal: os dados são acrescentados",
+    );
+  }
+  /* ----- Eventos dos botões e inicialização ----- */
+  const cancelarHold = () => clearTimeout(holdTimer);
+  rollBtn.addEventListener("pointerdown", () => {
+    segurou = false;
+    cancelarHold();
+    holdTimer = setTimeout(() => {
+      segurou = true;
+      alternarReroll();
+    }, 500);
+  });
+  ["pointerup", "pointerleave", "pointercancel"].forEach((ev) =>
+    rollBtn.addEventListener(ev, cancelarHold),
+  );
+  rollBtn.addEventListener("contextmenu", (e) => e.preventDefault());
+  rollBtn.addEventListener("click", () => {
+    if (segurou) {
+      segurou = false; // o toque longo já trocou o modo
+      return;
+    }
+    rolar();
+  });
+  clearBtn.addEventListener("click", limpar);
+  window.refreshRolagens = () => {
+    if (!rolando) atualizarCentro();
+  };
+  // Limpa a mesa, a seleção e o bônus; o histórico volta a ser o da ficha aberta
+  window.resetRolagens = () => {
+    epoca++;
+    rolando = false;
+    rolados = [];
+    bonus = 0;
+    bonusPericia = 0;
+    attrSel = null;
+    periciaSel = null;
+    FACES.forEach((f) => (fila[f] = 0));
+    layer.innerHTML = "";
+    atualizarCentro();
+    renderHist();
+  };
+  atualizarCentro();
+  renderHist();
+})();
+
+/* ========================================================================
+   11 · CORPO E INVENTÁRIO
+   Estado de cada parte do corpo e itens equipados nos membros.
+   ======================================================================== */
+
+(function () {
+  /* ----- Partes do corpo e estados ----- */
+  const PARTES = [
+    { id: "bracoE", nome: "Braço esquerdo" },
+    { id: "bracoD", nome: "Braço direito" },
+    { id: "tronco", nome: "Corpo" },
+    { id: "pernas", nome: "Pernas" },
+  ];
+  const ESTADOS = [
+    { id: "normal", nome: "Normal" },
+    { id: "sangrando", nome: "Sangrando" },
+    { id: "quebrado", nome: "Quebrado" },
+    { id: "decepado", nome: "Decepado" },
+  ];
+  const nomeEstado = (id) => ESTADOS.find((e) => e.id === id).nome;
+
+  // Slots extras: equipam item, mas não pertencem a nenhum membro do corpo
+  const EXTRAS = [1, 2, 3, 4].map((n) => ({ id: "extra" + n, nome: "Extra " + n }));
+  const TODOS = PARTES.concat(EXTRAS);
+  const ehExtra = (id) => EXTRAS.some((e) => e.id === id);
+
+  /* ----- Caixas de item e linhas de ligação ----- */
+  // Posição das caixas (fração da imagem) e ponto do membro onde a linha termina.
+  // x < 0.5 = coluna da esquerda; x > 0.5 = coluna da direita.
+  const SLOTS = {
+    tronco: { x: 0.11, y: 0.08, alvo: 0.46 },
+    bracoD: { x: 0.11, y: 0.411, alvo: 0.264 },
+    bracoE: { x: 0.89, y: 0.411, alvo: 0.739 },
+    pernas: { x: 0.89, y: 0.749, alvo: 0.643 },
+  };
+  const MEIA_CAIXA = 0.095; // metade da largura da caixa (19% da figura)
+  function linhasSVG(m) {
+    return PARTES.map((p) => {
+      const c = SLOTS[p.id];
+      const y = (c.y * m.h).toFixed(1);
+      const x1 = ((c.x < 0.5 ? c.x + MEIA_CAIXA : c.x - MEIA_CAIXA) * m.w).toFixed(1);
+      const x2 = (c.alvo * m.w).toFixed(1);
+      return (
+        '<g class="link" data-link="' + p.id + '" aria-hidden="true">' +
+        '<line x1="' + x1 + '" y1="' + y + '" x2="' + x2 + '" y2="' + y + '"/>' +
+        '<circle cx="' + x2 + '" cy="' + y + '" r="9"/></g>'
+      );
+    }).join("");
+  }
+
+  /* ----- Figura do corpo (SVG) ----- */
+  // MOLDES (imagem + contornos das partes) vem de imagens.js.
+
+  const fig = document.getElementById("corpoFig");
+  const svgs = {};
+  Object.keys(MOLDES).forEach((k) => {
+    const m = MOLDES[k];
+    const svg =
+      '<svg viewBox="0 0 ' + m.w + " " + m.h + '" data-g="' + k +
+      '" role="group" aria-label="Corpo do personagem">' +
+      '<image href="' + m.img + '" x="0" y="0" width="' + m.w + '" height="' + m.h + '"/>' +
+      PARTES.map(
+        (p) =>
+          '<g class="part" data-part="' + p.id +
+          '" role="button" tabindex="0" aria-label="' + p.nome + '">' +
+          '<path class="shape" d="' + m.paths[p.id] + '"/></g>',
+      ).join("") +
+      linhasSVG(m) +
+      "</svg>";
+    fig.insertAdjacentHTML("beforeend", svg);
+    svgs[k] = fig.lastElementChild;
+  });
+
+  /* ----- Renderização ----- */
+  function render() {
+    renderSlots();
+    Object.keys(svgs).forEach((k) => {
+      svgs[k].querySelectorAll(".link").forEach((g) => {
+        g.dataset.state = state.corpo[g.dataset.link];
+      });
+      svgs[k].querySelectorAll(".part").forEach((g) => {
+        const id = g.dataset.part;
+        const st = state.corpo[id];
+        g.dataset.state = st;
+        g.setAttribute(
+          "aria-label",
+          PARTES.find((p) => p.id === id).nome + ": " + nomeEstado(st),
+        );
+      });
+    });
+  }
+
+  /* ----- Popup de estado da parte ----- */
+  const modal = document.getElementById("corpoModal");
+  const title = document.getElementById("corpoTitle");
+  const opts = document.getElementById("corpoOpts");
+  const fechar = () => modal.classList.remove("open");
+  document.getElementById("corpoClose").addEventListener("click", fechar);
+  modal.addEventListener("click", (e) => {
+    if (e.target === modal) fechar();
+  });
+
+  function abrir(id) {
+    const p = PARTES.find((x) => x.id === id);
+    title.textContent = p.nome;
+    opts.innerHTML = "";
+    ESTADOS.forEach((e) => {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = "pick-item" + (state.corpo[id] === e.id ? " active" : "");
+      b.dataset.state = e.id;
+      b.innerHTML =
+        '<span class="pick-ico">' + ICONES[e.id] + '</span>' +
+        '<span class="pick-nome">' + e.nome + "</span>";
+      b.addEventListener("click", () => {
+        state.corpo[id] = e.id;
+        save();
+        render();
+        fechar();
+      });
+      opts.appendChild(b);
+    });
+    modal.classList.add("open");
+  }
+
+  fig.addEventListener("click", (e) => {
+    const g = e.target.closest(".part");
+    if (g) abrir(g.dataset.part);
+  });
+  fig.addEventListener("keydown", (e) => {
+    const g = e.target.closest(".part");
+    if (g && (e.key === "Enter" || e.key === " ")) {
+      e.preventDefault();
+      abrir(g.dataset.part);
+    }
+  });
+
+  /* ----- Inventário: tipos, ícones e utilitários ----- */
+  const TIPOS = { armamento: "Armamento", "proteção": "Proteção", equipavel: "Equipável", espolio: "Espólio" };
+  const tipoNome = (t) =>
+    TIPOS[t] || (t ? String(t).charAt(0).toUpperCase() + String(t).slice(1) : "Item");
+
+  const itemPorId = (id) => state.inventario.find((i) => i.id === id) || null;
+  const itemDe = (parte) => (state.slots[parte] ? itemPorId(state.slots[parte]) : null);
+  const parteDoItem = (id) => TODOS.find((p) => state.slots[p.id] === id) || null;
+
+  function el(tag, cls, texto) {
+    const n = document.createElement(tag);
+    if (cls) n.className = cls;
+    if (texto != null) n.textContent = texto;
+    return n;
+  }
+  function miniatura(item) {
+    const t = el("span", "item-thumb");
+    if (item.image) {
+      const im = document.createElement("img");
+      im.src = item.image;
+      im.alt = "";
+      t.appendChild(im);
+    } else t.innerHTML = ICONE_ITEM;
+    return t;
+  }
+
+  /* ----- Proteção: leitura fixa; segurar o escudo quebra / conserta ----- */
+  const CINZA_QUEBRADO = "#8a8a96";
+  const ESCUDO_SVG =
+    '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l8 3v6c0 4.5-3.2 7.8-8 9-4.8-1.2-8-4.5-8-9V6l8-3z"/></svg>';
+
+  // Proteção única (sem tipos): vira uma entrada com o mesmo formato das proteções por tipo
+  const protecaoSimples = (it) => ({
+    type: "Proteção",
+    color: "#8a8a9a",
+    get value() { return it.protection; },
+    get broken() { return !!it.protectionBroken; },
+    set broken(v) { it.protectionBroken = !!v; },
+  });
+  const protecoesDe = (it) =>
+    it && it.protections && it.protections.length
+      ? it.protections
+      : it && it.protection > 0
+        ? [protecaoSimples(it)]
+        : [];
+  const corProt = (p) => (p.broken ? CINZA_QUEBRADO : p.color || "#8a8a9a");
+  const totalProt = (it) => protecoesDe(it).reduce((a, p) => a + (p.broken ? 0 : p.value), 0);
+
+  // Segurar (toque ou mouse) por ~0,55 s dispara fn; o toque curto não faz nada
+  function segurar(node, fn, ms) {
+    let t = null;
+    const parar = () => {
+      clearTimeout(t);
+      t = null;
+    };
+    node.addEventListener("pointerdown", (e) => {
+      if (e.button > 0) return;
+      parar();
+      t = setTimeout(() => {
+        t = null;
+        if (navigator.vibrate) navigator.vibrate(25);
+        fn();
+      }, ms || 550);
+    });
+    ["pointerup", "pointerleave", "pointercancel"].forEach((ev) => node.addEventListener(ev, parar));
+    node.addEventListener("contextmenu", (e) => e.preventDefault());
+    node.addEventListener("keydown", (e) => {
+      if (e.key === "Enter" || e.key === " ") {
+        e.preventDefault();
+        fn();
+      }
+    });
+  }
+  function alternarQuebrado(p) {
+    p.broken = !p.broken;
+    save();
+    renderSlots();
+  }
+
+  /* ----- Inventário: caixas ao lado do corpo ----- */
+  const slotEls = {};
+  const protEls = {};
+  PARTES.forEach((p) => {
+    const c = SLOTS[p.id];
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = "slot";
+    b.dataset.slot = p.id;
+    b.style.left = c.x * 100 + "%";
+    b.style.top = c.y * 100 + "%";
+    b.addEventListener("click", () => abrirItens(p.id));
+    fig.appendChild(b);
+    slotEls[p.id] = b;
+    const w = el("div", "prot-wrap");
+    w.style.left = c.x * 100 + "%";
+    w.style.top = c.y * 100 + "%";
+    const chips = el("div", "prot-chips");
+    chips.dataset.prot = p.id;
+    w.appendChild(chips);
+    fig.appendChild(w);
+    protEls[p.id] = chips;
+  });
+
+  // Slots extras: linha de 4 caixas abaixo do corpo, sem ligação com membros
+  const extraGrid = document.getElementById("extraSlots");
+  EXTRAS.forEach((p) => {
+    const cell = el("div", "extra-cell");
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = "slot extra";
+    b.dataset.slot = p.id;
+    b.addEventListener("click", () => abrirItens(p.id));
+    cell.appendChild(b);
+    const chips = el("div", "prot-chips");
+    chips.dataset.prot = p.id;
+    cell.appendChild(chips);
+    extraGrid.appendChild(cell);
+    slotEls[p.id] = b;
+    protEls[p.id] = chips;
+  });
+
+  function renderSlots() {
+    TODOS.forEach((p) => {
+      const b = slotEls[p.id];
+      if (!b) return;
+      const item = itemDe(p.id);
+      const pc = protEls[p.id];
+      if (pc) {
+        pc.innerHTML = "";
+        const lista = protecoesDe(item).filter((x) => x.value > 0);
+        lista.forEach((x) => {
+          const ch = el("span", "prot-chip" + (x.broken ? " broken" : ""));
+          ch.style.setProperty("--c", corProt(x));
+          ch.title = x.type + " " + x.value + (x.broken ? " (quebrada)" : "");
+          ch.setAttribute("aria-label", "Proteção " + x.type + " " + x.value + (x.broken ? " (quebrada)" : ""));
+          const ico = el("span", "chip-ico");
+          ico.insertAdjacentHTML("beforeend", ESCUDO_MINI);
+          ch.appendChild(ico);
+          ch.appendChild(document.createTextNode(String(x.value)));
+          segurar(ch, () => alternarQuebrado(x));
+          pc.appendChild(ch);
+        });
+      }
+      if (state.corpo[p.id]) b.dataset.state = state.corpo[p.id];
+      b.classList.toggle("has", !!item);
+      b.setAttribute("aria-label", "Item - " + p.nome + ": " + (item ? item.name : "vazio"));
+      b.innerHTML = "";
+      if (!item) {
+        b.insertAdjacentHTML("beforeend", ICONE_MAIS);
+        b.appendChild(el("span", "slot-vazio", ehExtra(p.id) ? "Extra" : "Item"));
+        return;
+      }
+      if (item.image) {
+        const im = document.createElement("img");
+        im.src = item.image;
+        im.alt = "";
+        b.appendChild(im);
+      } else {
+        const ic = el("span", "slot-ico");
+        ic.innerHTML = ICONE_ITEM;
+        b.appendChild(ic);
+      }
+      b.appendChild(el("span", "slot-nome", item.name));
+    });
+    renderLista();
+  }
+
+  /* ----- Inventário: abas de categoria + grade de ícones ----- */
+  const invList = document.getElementById("invList");
+  const invTabs = document.getElementById("invTabs");
+  let catAtual = "todos";
+
+  /* ----- Peso equipado x máximo (2 + Vigor) ----- */
+  // Só conta o que está equipado. Espólio multiplica o peso pela quantidade.
+  const PESO_BASE = 2;
+  const pesoDoItem = (it) => (it.weight || 0) * (it.type === "espolio" ? it.quantity || 0 : 1);
+  const pesoTotal = () =>
+    [...new Set(TODOS.map((p) => state.slots[p.id]).filter(Boolean))].reduce(
+      (a, id) => a + (itemPorId(id) ? pesoDoItem(itemPorId(id)) : 0),
+      0,
+    );
+  const pesoMax = () => PESO_BASE + (state.vigor.cur || 0);
+  const fmtPeso = (n) => String(Math.round(n * 100) / 100).replace(".", ",");
+  function renderPeso() {
+    const box = document.getElementById("pesoBox");
+    if (!box) return;
+    const total = pesoTotal();
+    const pesado = total > pesoMax();
+    box.classList.toggle("pesado", pesado);
+    document.getElementById("pesoVal").textContent = fmtPeso(total) + " / " + fmtPeso(pesoMax());
+    document.getElementById("pesoEstado").textContent = pesado ? "Pesado" : "";
+  }
+  window.atualizarPeso = renderPeso;
+
+  // Caixa "+" que fica na posição seguinte ao último item
+  function celulaImportar() {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = "inv-cell inv-add";
+    b.title = "Importar item";
+    b.setAttribute("aria-label", "Importar item");
+    b.innerHTML =
+      '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>';
+    b.addEventListener("click", () => itemFile.click());
+    return b;
+  }
+
+  function renderAbas() {
+    const cats = Object.keys(TIPOS);
+    state.inventario.forEach((it) => {
+      if (it.type && !cats.includes(it.type)) cats.push(it.type);
+    });
+    if (catAtual !== "todos" && !cats.includes(catAtual)) catAtual = "todos";
+    const rolagem = invTabs.scrollLeft;
+    invTabs.innerHTML = "";
+    [["todos", "Todos"]].concat(cats.map((c) => [c, tipoNome(c)])).forEach(([id, nome]) => {
+      const b = el("button", "inv-tab" + (id === catAtual ? " active" : ""), nome);
+      b.type = "button";
+      b.setAttribute("role", "tab");
+      b.setAttribute("aria-selected", id === catAtual ? "true" : "false");
+      b.addEventListener("click", () => {
+        catAtual = id;
+        renderLista();
+      });
+      invTabs.appendChild(b);
+    });
+    invTabs.scrollLeft = rolagem;
+  }
+
+  function renderLista() {
+    renderAbas();
+    renderPeso();
+    invList.innerHTML = "";
+    const itens = state.inventario.filter((it) => catAtual === "todos" || it.type === catAtual);
+    if (!itens.length) {
+      invList.appendChild(
+        el(
+          "div",
+          "item-vazio",
+          state.inventario.length ? "Nenhum item nesta categoria." : "Nenhum item no inventário.",
+        ),
+      );
+    }
+    itens.forEach((it) => {
+      const onde = parteDoItem(it.id);
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = "inv-cell" + (onde ? " has-slot" : "");
+      b.title = it.name + (onde ? " · em " + onde.nome : "");
+      b.setAttribute("aria-label", it.name + (onde ? " (equipado em " + onde.nome + ")" : ""));
+      b.appendChild(miniatura(it));
+      b.addEventListener("click", () => {
+        parteAtual = onde ? onde.id : null;
+        itemTitle.textContent = onde ? onde.nome : "Item";
+        mostrarEdicao(it.id);
+        itemModal.classList.add("open");
+      });
+      invList.appendChild(b);
+    });
+    invList.appendChild(celulaImportar());
+  }
+
+  /* ----- Inventário: popup de itens ----- */
+  const itemModal = document.getElementById("itemModal");
+  const itemTitle = document.getElementById("itemTitle");
+  const itemBody = document.getElementById("itemBody");
+  const itemFile = document.getElementById("itemFile");
+  let parteAtual = null;
+
+  const fecharItens = () => {
+    itemModal.classList.remove("open");
+    parteAtual = null;
+  };
+  itemModal.addEventListener("click", (e) => {
+    if (e.target === itemModal) fecharItens();
+  });
+
+  function abrirItens(id) {
+    parteAtual = id;
+    itemTitle.textContent = TODOS.find((p) => p.id === id).nome;
+    mostrarLista();
+    itemModal.classList.add("open");
+  }
+
+  function botao(cls, texto, fn) {
+    const b = el("button", cls, texto);
+    b.type = "button";
+    b.addEventListener("click", fn);
+    return b;
+  }
+
+  function mostrarLista() {
+    itemBody.innerHTML = "";
+    itemModal.firstElementChild.scrollTop = 0;
+    const atual = state.slots[parteAtual];
+    const lista = el("div", "pick-list");
+    if (!state.inventario.length) {
+      lista.appendChild(el("div", "item-vazio", "Nenhum item no inventário."));
+    }
+    state.inventario.forEach((it) => {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = "pick-item" + (it.id === atual ? " active" : "");
+      b.dataset.id = it.id;
+      b.appendChild(miniatura(it));
+      b.appendChild(el("span", "pick-nome", it.name));
+      // Segurar abre a personalização; o toque curto equipa / desequipa
+      let timer = null;
+      let segurou = false;
+      const parar = () => {
+        clearTimeout(timer);
+        timer = null;
+      };
+      b.addEventListener("pointerdown", (e) => {
+        if (e.button > 0) return;
+        segurou = false;
+        parar();
+        timer = setTimeout(() => {
+          timer = null;
+          segurou = true;
+          if (navigator.vibrate) navigator.vibrate(25);
+          mostrarEdicao(it.id);
+        }, 550);
+      });
+      ["pointerup", "pointerleave", "pointercancel"].forEach((ev) => b.addEventListener(ev, parar));
+      b.addEventListener("contextmenu", (e) => e.preventDefault());
+      b.addEventListener("click", () => {
+        if (segurou) {
+          segurou = false;
+          return;
+        }
+        alternarEquipado(it.id, lista);
+      });
+      lista.appendChild(b);
+    });
+    itemBody.appendChild(lista);
+    itemBody.appendChild(botao("close-btn neutral", "Fechar", fecharItens));
+  }
+
+  // Toque: equipa neste membro; toque de novo no equipado: desequipa
+  function alternarEquipado(id, lista) {
+    if (state.slots[parteAtual] === id) {
+      state.slots[parteAtual] = null;
+    } else {
+      TODOS.forEach((p) => {
+        if (state.slots[p.id] === id) state.slots[p.id] = null;
+      });
+      state.slots[parteAtual] = id;
+      tocarAudio("equipar");
+    }
+    save();
+    renderSlots();
+    lista.querySelectorAll(".pick-item").forEach((b) => {
+      b.classList.toggle("active", b.dataset.id === state.slots[parteAtual]);
+    });
+  }
+
+  function mostrarEdicao(id) {
+    const it = itemPorId(id);
+    if (!it) return mostrarLista();
+    itemBody.innerHTML = "";
+    itemModal.firstElementChild.scrollTop = 0;
+
+    const head = el("div", "item-head");
+    head.appendChild(miniatura(it));
+    const hn = el("div", "item-head-nome", it.name);
+    hn.appendChild(
+      el("span", "item-sub", tipoNome(it.type) + (it.weight ? " · Peso " + fmtPeso(it.weight) : "")),
+    );
+    if (it.description) hn.appendChild(el("div", "item-desc", it.description));
+    head.appendChild(hn);
+    itemBody.appendChild(head);
+
+    // Munição
+    const barraMunicao = (it) => {
+      const box = el("div", "ammo");
+      const head = el("div", "ammo-head");
+      const val = el("span", "ammo-val");
+      head.append(el("span", "", "MUNIÇÃO"), val);
+      const barra = el("div", "ammo-bar");
+      box.append(head, barra);
+      const desenhar = () => {
+        val.innerHTML = "";
+        val.appendChild(el("span", "ammo-cur", String(it.ammoCurrent)));
+        if (it.ammoMax > 0) {
+          val.appendChild(el("span", "ammo-sep", "/"));
+          val.appendChild(el("span", "ammo-max", String(it.ammoMax)));
+        }
+        barra.innerHTML = "";
+        const mostra = it.ammoMax > 0 && it.ammoMax <= 60;
+        barra.hidden = !mostra;
+        if (!mostra) return;
+        for (let i = 0; i < it.ammoMax; i++) {
+          const sg = el("button", "ammo-seg" + (i < it.ammoCurrent ? " on" : ""));
+          sg.type = "button";
+          sg.setAttribute("aria-label", "Munição " + (i + 1));
+          // tocar num bloco enche até ele; tocar no último cheio esvazia esse bloco
+          sg.addEventListener("click", () => {
+            it.ammoCurrent = it.ammoCurrent === i + 1 ? i : i + 1;
+            save();
+            sincronizar();
+          });
+          barra.appendChild(sg);
+        }
+      };
+      syncs.push(desenhar);
+      desenhar();
+      return box;
+    };
+
+    // Escudo com o valor dentro (somente leitura); segurar quebra / conserta
+    const criarEscudo = (p, aoMudar) => {
+      const esc = el("div", "prot-shield");
+      esc.setAttribute("role", "button");
+      esc.tabIndex = 0;
+      esc.innerHTML = ESCUDO_SVG;
+      const num = el("span", "prot-num");
+      esc.appendChild(num);
+      const atualizar = () => {
+        num.textContent = p.value;
+        esc.classList.toggle("broken", !!p.broken);
+        esc.setAttribute(
+          "aria-label",
+          "Proteção " + p.type + " " + p.value + (p.broken ? " (quebrada)" : "") +
+            ". Segure para " + (p.broken ? "consertar" : "quebrar"),
+        );
+        if (aoMudar) aoMudar();
+      };
+      segurar(esc, () => {
+        p.broken = !p.broken;
+        save();
+        atualizar();
+        renderSlots();
+      });
+      atualizar();
+      return esc;
+    };
+
+    // Proteção simples (valor único)
+    const protecao = (it) => {
+      const f = el("div", "field");
+      f.appendChild(el("label", "", "Proteção"));
+      const solo = el("div", "prot-solo");
+      solo.appendChild(criarEscudo(protecaoSimples(it)));
+      f.appendChild(solo);
+      f.appendChild(el("div", "prot-dica", "Segure o escudo para quebrar ou consertar"));
+      return f;
+    };
+
+    // Dado de dano
+    const dano = (it) => {
+      const d = el("div", "dano");
+      d.style.setProperty("--c", it.damage.color || "#8a8a9a");
+      const tit = el("span", "dano-titulo");
+      tit.insertAdjacentHTML(
+        "beforeend",
+        '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14.5 17.5 3 6V3h3l11.5 11.5"/><path d="M13 19l6-6"/><path d="M16 16l4 4"/><path d="M19 21l2-2"/></svg>'
+      );
+      tit.appendChild(el("span", "", "Dano"));
+      d.appendChild(tit);
+      const dd = el("span", "dano-dado");
+      const bonus = it.damage.bonus ? (it.damage.bonus > 0 ? "+" : "") + it.damage.bonus : "";
+      dd.innerHTML =
+        (it.damage.count > 1 ? it.damage.count + "×" : "") +
+        dieSVG(it.damage.sides) +
+        (bonus ? "<span class=\"dano-bonus\">" + bonus + "</span>" : "");
+      d.appendChild(dd);
+      const t = el("span", "dano-tipo");
+      t.append(document.createElement("i"), el("span", "", it.damage.type));
+      d.appendChild(t);
+      const a = el("span", "dano-atq");
+      a.append(el("b", "", String(it.attacks || 0)), el("span", "", "Ataques"));
+      d.appendChild(a);
+      return d;
+    };
+
+    // Proteção por tipo de dano (valores fixos; segurar o escudo quebra / conserta)
+    const protecaoTipos = (it) => {
+      const box = el("div", "prot-list");
+      const total = el("div", "prot-total");
+      const somar = () => {
+        total.innerHTML = "";
+        total.append(el("span", "", "Proteção total"), el("span", "", String(totalProt(it))));
+      };
+      it.protections.forEach((p) => {
+        const row = el("div", "prot-row");
+        const nome = el("div", "prot-row-nome");
+        const esc = criarEscudo(p, () => {
+          row.style.setProperty("--c", corProt(p));
+          row.classList.toggle("broken", !!p.broken);
+          somar();
+        });
+        nome.append(esc, el("span", "", p.type));
+        row.appendChild(nome);
+        box.appendChild(row);
+      });
+      somar();
+      box.appendChild(total);
+      box.appendChild(el("div", "prot-dica", "Segure um escudo para quebrar ou consertar"));
+      return box;
+    };
+
+    // Campos numéricos com botões − / + (sincronizados entre si)
+    const syncs = [];
+    const sincronizar = () => syncs.forEach((f) => f());
+    const campo = (rotulo, chave, decimal, dica) => {
+      const f = el("div", "field");
+      f.appendChild(el("label", "", rotulo + (dica ? " (" + dica + ")" : "")));
+      const st = el("div", "stepper");
+      const menos = el("button", "", "−");
+      menos.type = "button";
+      menos.setAttribute("aria-label", "Diminuir " + rotulo.toLowerCase());
+      const mais = el("button", "", "+");
+      mais.type = "button";
+      mais.setAttribute("aria-label", "Aumentar " + rotulo.toLowerCase());
+      const inp = document.createElement("input");
+      inp.type = "number";
+      inp.min = "0";
+      inp.step = decimal ? "any" : "1";
+      inp.inputMode = decimal ? "decimal" : "numeric";
+      inp.value = it[chave];
+      const aplicar = (v) => {
+        let n = Number(v);
+        if (!isFinite(n) || n < 0) n = 0;
+        n = decimal ? Math.round(n * 100) / 100 : Math.round(n);
+        it[chave] = n;
+        renderLista();
+        if (chave === "ammoCurrent" && it.ammoMax > 0 && n > it.ammoMax) it.ammoCurrent = it.ammoMax;
+        if (chave === "ammoMax" && it.ammoCurrent > n) it.ammoCurrent = n;
+        save();
+        sincronizar();
+      };
+      syncs.push(() => {
+        if (document.activeElement !== inp) inp.value = it[chave];
+      });
+      menos.addEventListener("click", () => {
+        aplicar(it[chave] - 1);
+        inp.value = it[chave];
+      });
+      mais.addEventListener("click", () => {
+        aplicar(it[chave] + 1);
+        inp.value = it[chave];
+      });
+      inp.addEventListener("input", () => {
+        if (inp.value.trim() !== "") aplicar(inp.value);
+      });
+      inp.addEventListener("change", () => {
+        aplicar(inp.value.trim() === "" ? it[chave] : inp.value);
+        inp.value = it[chave];
+      });
+      st.append(menos, inp, mais);
+      f.appendChild(st);
+      return f;
+    };
+
+    // Montagem do painel conforme o tipo do item
+    if (it.protections && it.protections.length) itemBody.appendChild(protecaoTipos(it));
+    else if (it.type === "proteção" || it.protection > 0) itemBody.appendChild(protecao(it));
+    if (it.damage) itemBody.appendChild(dano(it));
+    if (it.ammoMax > 0 || (it.type === "armamento" && !it.damage)) {
+      itemBody.appendChild(barraMunicao(it));
+    }
+    if (it.type === "espolio") itemBody.appendChild(campo("Quantidade", "quantity"));
+
+    itemBody.appendChild(botao("close-btn", "Pronto", fecharItens));
+    const linha = el("div", "confirm-row");
+    const equipadoAqui = parteAtual && state.slots[parteAtual] === id;
+    if (parteAtual) linha.appendChild(botao("close-btn neutral", "Voltar", mostrarLista));
+    if (equipadoAqui) {
+      linha.appendChild(
+        botao("close-btn neutral", ehExtra(parteAtual) ? "Desequipar" : "Remover do membro", () => {
+          state.slots[parteAtual] = null;
+          save();
+          renderSlots();
+          fecharItens();
+        }),
+      );
+    } else {
+      linha.appendChild(
+        botao("close-btn neutral", "Excluir do inventário", () => {
+          fecharItens();
+          pedirConfirmacao("Excluir " + it.name + " do inventário?", () => {
+            state.inventario = state.inventario.filter((x) => x.id !== it.id);
+            TODOS.forEach((p) => {
+              if (state.slots[p.id] === it.id) state.slots[p.id] = null;
+            });
+            save();
+            renderSlots();
+          });
+        }),
+      );
+    }
+    itemBody.appendChild(linha);
+  }
+
+  /* ----- Inventário: importação de itens (.json) ----- */
+  function lerItens(data) {
+    let lista = [];
+    if (Array.isArray(data)) lista = data;
+    else if (data && Array.isArray(data.itens)) lista = data.itens;
+    else if (data && Array.isArray(data.items)) lista = data.items;
+    else if (data && typeof data === "object") lista = [data];
+    const num = (v, padrao) => {
+      const n = Number(v);
+      return isFinite(n) && n >= 0 ? n : padrao;
+    };
+    const cor = (c) => (typeof c === "string" && /^#[0-9a-f]{6}$/i.test(c) ? c : "#8a8a9a");
+    const txt = (t, max) => String(t == null ? "" : t).trim().slice(0, max);
+    const protecoes = (v) =>
+      Array.isArray(v.protections)
+        ? v.protections
+          .filter((p) => p && typeof p === "object" && txt(p.type, 30))
+          .map((p) => ({ type: txt(p.type, 30), color: cor(p.color), value: Math.round(num(p.value, 0)) }))
+        : [];
+    const dano = (d) => {
+      if (!d || typeof d !== "object") return null;
+      const sides = [4, 6, 8, 10, 12, 20, 100].includes(Number(d.sides)) ? Number(d.sides) : 8;
+      const count = Math.max(1, Math.round(num(d.count, 1)));
+      const bonus = Math.round(Number(d.bonus)) || 0;
+      return {
+        dice: count + "d" + sides + (bonus ? (bonus > 0 ? "+" : "") + bonus : ""),
+        count, sides, bonus,
+        type: txt(d.type, 30) || "Dano",
+        color: cor(d.color),
+      };
+    };
+    return lista
+      .filter((v) => v && typeof v === "object" && typeof v.name === "string" && v.name.trim())
+      .map((v) => ({
+        id:
+          typeof v.id === "string" && v.id
+            ? v.id.slice(0, 60)
+            : "i" + Date.now() + Math.random().toString(36).slice(2, 7),
+        name: v.name.trim().slice(0, 80),
+        type: typeof v.type === "string" && v.type ? v.type.slice(0, 30) : "equipavel",
+        protections: protecoes(v),
+        protection: protecoes(v).length
+          ? protecoes(v).reduce((a, p) => a + p.value, 0)
+          : num(v.protection, 0),
+        damage: dano(v.damage),
+        quantity: num(v.quantity, 1),
+        attacks: Math.max(0, Math.round(num(v.attacks, 0))),
+        ammoCurrent: num(v.ammoCurrent, 0),
+        ammoMax: num(v.ammoMax, 0),
+        weight: num(v.weight, 0),
+        description: typeof v.description === "string" ? v.description.slice(0, 4000) : "",
+        image: typeof v.image === "string" && /^data:image\//.test(v.image) ? v.image : "",
+      }));
+  }
+
+  itemFile.addEventListener("change", async () => {
+    const files = [...itemFile.files];
+    itemFile.value = "";
+    let novos = 0,
+      repetidos = 0,
+      falhas = 0;
+    for (const f of files) {
+      try {
+        const itens = lerItens(JSON.parse(await f.text()));
+        if (!itens.length) falhas++;
+        itens.forEach((it) => {
+          const pos = state.inventario.findIndex((x) => x.id === it.id);
+          if (pos >= 0) {
+            // mesmo id: atualiza o item com a versão nova (o membro onde ele está continua o mesmo)
+            const ant = state.inventario[pos];
+            if (ant.protectionBroken) it.protectionBroken = true;
+            (ant.protections || []).forEach((a) => {
+              const n = a.broken && it.protections.find((p) => p.type === a.type);
+              if (n) n.broken = true;
+            });
+            state.inventario[pos] = it;
+            repetidos++;
+          } else {
+            state.inventario.push(it);
+            novos++;
+          }
+        });
+      } catch (e) {
+        falhas++;
+      }
+    }
+    const salvou = save();
+    renderSlots();
+    if (parteAtual && itemModal.classList.contains("open")) mostrarLista();
+    const msg = [];
+    if (novos) msg.push(novos + " item(ns) importado(s)");
+    if (repetidos) msg.push(repetidos + " item(ns) atualizado(s)");
+    if (falhas) msg.push(falhas + " arquivo(s) inválido(s)");
+    if (!salvou) msg.push("sem espaço para salvar no navegador");
+    if (msg.length) aviso(msg.join(", ") + ".");
+  });
+
+  /* ----- Inicialização ----- */
+  render();
+  // Usado ao abrir outra ficha
+  window.renderCorpo = () => {
+    catAtual = "todos";
+    render();
+  };
+})();
+
+/* ========================================================================
+   12 · NAVEGAÇÃO ENTRE PÁGINAS
+   ======================================================================== */
+
+const pager = document.getElementById("pager");
+const buttons = [...document.querySelectorAll("#nav button:not(.nav-menu)")];
+
+function setPage(i) {
+  document.body.dataset.page = i;
+  if (i === 3 && window.refreshRolagens) window.refreshRolagens(); // 3 = Rolagens
+  buttons.forEach((b, idx) => b.classList.toggle("active", idx === i));
+}
+
+pager.addEventListener(
+  "scroll",
+  () => {
+    setPage(Math.round(pager.scrollLeft / pager.clientWidth));
+  },
+  { passive: true },
+);
+
+buttons.forEach((b, i) =>
+  b.addEventListener("click", () => {
+    pager.scrollTo({ left: i * pager.clientWidth, behavior: "smooth" });
+  }),
+);
+
+/* ========================================================================
+   13 · MENU DE FICHAS
+   Tela inicial: escolher, criar, importar, exportar e excluir fichas.
+   ======================================================================== */
+
+/* ----- Elementos e ícones ----- */
+const menuGrid = document.getElementById("menuGrid");
+const menuHint = document.getElementById("menuHint");
+const menuExportAll = document.getElementById("menuExportAll");
+const fichaFile = document.getElementById("fichaFile");
+const FORMATO = "ficha-rpg"; // marca dos arquivos exportados
+
+const svgMenu = (caminho) =>
+  '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" ' +
+  'stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
+  caminho + "</svg>";
+const MENU_ICONES = {
+  baixar: svgMenu('<path d="M12 4v11M7.5 10.5 12 15l4.5-4.5M5 19h14"/>'),
+  subir: svgMenu('<path d="M12 15V4M7.5 8.5 12 4l4.5 4.5M5 19h14"/>'),
+  mais: svgMenu('<path d="M12 5v14M5 12h14"/>'),
+  lixo: svgMenu('<path d="M4 7h16M10 11v6M14 11v6M6 7l1 12h10l1-12M9 7V4h6v3"/>'),
+};
+
+function mk(tag, cls, texto) {
+  const n = document.createElement(tag);
+  if (cls) n.className = cls;
+  if (texto != null) n.textContent = texto;
+  return n;
+}
+
+const noMenu = () => document.body.dataset.view === "menu";
+
+/* ----- Miniatura do ícone da ficha ----- */
+// A imagem do personagem pode ser grande; o card guarda uma versão pequena
+function gerarThumb(src, cb) {
+  if (!src) return cb("");
+  const img = new Image();
+  img.onload = () => {
+    const escala = Math.min(1, 200 / Math.max(img.width, img.height));
+    const c = document.createElement("canvas");
+    c.width = Math.max(1, Math.round(img.width * escala));
+    c.height = Math.max(1, Math.round(img.height * escala));
+    c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
+    const alpha = /^data:image\/(png|webp|gif)/.test(src);
+    cb(alpha ? c.toDataURL("image/png") : c.toDataURL("image/jpeg", 0.8));
+  };
+  img.onerror = () => cb("");
+  img.src = src;
+}
+
+// Chamado quando a imagem da ficha aberta muda
+function atualizarThumb() {
+  const m = fichaMeta();
+  if (!m) return;
+  gerarThumb(state.imagem, (t) => {
+    m.thumb = t;
+    salvarLib();
+    if (noMenu()) renderMenu();
+  });
+}
+
+// Fichas sem miniatura ainda (ex.: a ficha antiga migrada) ganham uma
+function garantirThumbs() {
+  const faltam = lib.fichas.filter((m) => m.thumb === undefined);
+  if (!faltam.length) return;
+  faltam.forEach((m) => {
+    const d = lerFicha(m);
+    const src = d && typeof d.imagem === "string" ? d.imagem : "";
+    m.thumb = ""; // evita gerar de novo enquanto espera
+    if (src)
+      gerarThumb(src, (t) => {
+        m.thumb = t;
+        salvarLib();
+        if (noMenu()) renderMenu();
+      });
+  });
+  salvarLib();
+}
+
+/* ----- Cards ----- */
+function iconeFicha(thumb) {
+  const ic = mk("span", "ficha-icone");
+  if (thumb) {
+    const im = document.createElement("img");
+    im.src = thumb;
+    im.alt = "";
+    ic.appendChild(im);
+  } else ic.innerHTML = ICON_PERSON;
+  return ic;
+}
+
+function botaoAcao(titulo, icone, fn) {
+  const b = mk("button");
+  b.type = "button";
+  b.title = titulo;
+  b.setAttribute("aria-label", titulo);
+  b.innerHTML = icone;
+  b.addEventListener("click", fn);
+  return b;
+}
+
+function cartaoAcao(rotulo, icone, fn) {
+  const card = mk("div", "ficha-card add");
+  const b = mk("button", "ficha-abrir");
+  b.type = "button";
+  const ic = mk("span", "ficha-icone");
+  ic.innerHTML = icone;
+  b.append(ic, mk("span", "ficha-nome", rotulo));
+  b.addEventListener("click", fn);
+  card.appendChild(b);
+  return card;
+}
+
+function renderMenu() {
+  menuGrid.innerHTML = "";
+  lib.fichas.forEach((m) => {
+    const nome = (m.nome || "").trim();
+    const card = mk("div", "ficha-card");
+    const abrir = mk("button", "ficha-abrir");
+    abrir.type = "button";
+    abrir.setAttribute("aria-label", "Abrir ficha " + (nome || "sem nome"));
+    abrir.append(
+      iconeFicha(m.thumb),
+      mk("span", "ficha-nome" + (nome ? "" : " vazio"), nome || "Sem nome"),
+    );
+    abrir.addEventListener("click", () => abrirFicha(m.id));
+    const acoes = mk("div", "ficha-acoes");
+    acoes.append(
+      botaoAcao("Exportar ficha", MENU_ICONES.baixar, () => exportarFicha(m)),
+      botaoAcao("Excluir ficha", MENU_ICONES.lixo, () => excluirFicha(m)),
+    );
+    card.append(abrir, acoes);
+    menuGrid.appendChild(card);
+  });
+  menuGrid.append(
+    cartaoAcao("Nova ficha", MENU_ICONES.mais, novaFicha),
+    cartaoAcao("Importar", MENU_ICONES.subir, () => fichaFile.click()),
+  );
+  menuHint.hidden = lib.fichas.length > 0;
+  menuExportAll.hidden = !lib.fichas.length;
+  garantirThumbs();
+}
+
+/* ----- Abrir uma ficha e voltar ao menu ----- */
+function abrirFicha(id) {
+  const m = fichaMeta(id);
+  if (!m) return;
+  fichaId = null; // nada é gravado enquanto a ficha troca
+  const d = lerFicha(m);
+  carregarEstado(d ? structuredClone(d) : null); // cópia: o cache não pode ser alterado
+  fichaId = id;
+  document.body.dataset.view = "ficha";
+  document.querySelectorAll(".page-scroll").forEach((s) => (s.scrollTop = 0));
+  pager.scrollTo({ left: 0, behavior: "instant" });
+  setPage(0);
+  renderTudo();
+}
+
+function voltarMenu() {
+  // Fecha qualquer popup aberto (edição, item, confirmação...)
+  document.querySelectorAll(".modal.open").forEach((x) => x.classList.remove("open"));
+  if (window.habilidadesFechar) window.habilidadesFechar();
+  // Guarda a ficha no cache e grava no banco antes de sair dela
+  const m = fichaMeta();
+  if (m) {
+    cache.set(m.id, structuredClone(state));
+    fichaSuja(m.id);
+  }
+  fichaId = null;
+  gravar();
+  if (window.resetRolagens) window.resetRolagens();
+  document.body.dataset.view = "menu";
+  renderMenu();
+}
+document.getElementById("navMenu").addEventListener("click", voltarMenu);
+
+/* ----- Criar ----- */
+// Adiciona uma ficha nova à biblioteca (a gravação no banco é feita em seguida)
+function criarFicha(dados) {
+  const st = normalizarEstado(Object.assign(ESTADO_PADRAO(), dados));
+  const m = { id: novoId(), nome: st.nome, thumb: "" };
+  cache.set(m.id, st);
+  lib.fichas.push(m);
+  fichaSuja(m.id);
+  salvarLib();
+  if (st.imagem)
+    gerarThumb(st.imagem, (t) => {
+      m.thumb = t;
+      salvarLib();
+      if (noMenu()) renderMenu();
+    });
+  return m;
+}
+
+function novaFicha() {
+  const m = criarFicha({});
+  if (!m) return aviso("Sem espaço no navegador para criar a ficha.");
+  abrirFicha(m.id);
+}
+
+/* ----- Excluir ----- */
+function excluirFicha(m) {
+  const nome = (m.nome || "").trim();
+  pedirConfirmacao(
+    "Excluir " + (nome || "esta ficha") +
+    "? Os dados serão apagados deste navegador. Exporte antes se quiser guardar uma cópia.",
+    () => {
+      lib.fichas = lib.fichas.filter((x) => x !== m);
+      removerFicha(m.id);
+      renderMenu();
+    },
+    "Excluir ficha",
+    "Excluir",
+  );
+}
+
+/* ----- Exportar (.json) ----- */
+const slug = (t) =>
+  String(t || "")
+    .normalize("NFD")
+    .replace(/[̀-ͯ]/g, "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "") || "ficha";
+
+function baixar(obj, arquivo) {
+  const blob = new Blob([JSON.stringify(obj)], { type: "application/json" });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = arquivo;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1500);
+}
+
+function exportarFicha(m) {
+  const d = lerFicha(m);
+  if (!d) return aviso("Não foi possível ler esta ficha.");
+  baixar({ formato: FORMATO, versao: 1, ficha: d }, slug(m.nome) + ".json");
+}
+
+menuExportAll.addEventListener("click", () => {
+  const fichas = lib.fichas.map((m) => lerFicha(m)).filter(Boolean);
+  if (!fichas.length) return aviso("Nenhuma ficha para exportar.");
+  baixar({ formato: FORMATO, versao: 1, fichas }, "fichas-rpg.json");
+});
+
+/* ----- Importar (.json) ----- */
+// Aceita um arquivo de uma ficha, de várias fichas, ou o objeto da ficha puro
+function lerFichas(data) {
+  let lista = [];
+  if (Array.isArray(data)) lista = data;
+  else if (data && Array.isArray(data.fichas)) lista = data.fichas;
+  else if (data && data.ficha) lista = [data.ficha];
+  else if (data) lista = [data];
+  const obj = (v) => v && typeof v === "object";
+  return lista.filter((f) => obj(f) && !Array.isArray(f) && obj(f.pv) && obj(f.forca));
+}
+
+fichaFile.addEventListener("change", async () => {
+  const files = [...fichaFile.files];
+  fichaFile.value = "";
+  let novas = 0,
+    falhas = 0,
+    semEspaco = 0;
+  for (const f of files) {
+    try {
+      const lista = lerFichas(JSON.parse(await f.text()));
+      if (!lista.length) falhas++;
+      lista.forEach((d) => {
+        if (criarFicha(d)) novas++;
+        else semEspaco++;
+      });
+    } catch (e) {
+      falhas++;
+    }
+  }
+  renderMenu();
+  const msg = [];
+  if (novas) msg.push(novas + " ficha(s) importada(s)");
+  if (falhas) msg.push(falhas + " arquivo(s) inválido(s)");
+  if (semEspaco) msg.push("sem espaço no navegador para " + semEspaco + " ficha(s)");
+  if (msg.length) aviso(msg.join(", ") + ".");
+});
+
+/* ========================================================================
+   14 · INICIALIZAÇÃO
+   Desenha a ficha inteira (ao abrir uma) e mostra o menu ao carregar.
+   ======================================================================== */
+
+function renderTudo() {
+  sanAnt = null; // ficha recém-aberta: o estado da Sanidade não dispara som
+  nameInput.value = state.nome;
+  renderImage();
+  renderBars();
+  renderAttrs();
+  renderPericias();
+  renderParanormal();
+  renderSocial();
+  if (window.renderCorpo) window.renderCorpo();
+  if (window.resetRolagens) window.resetRolagens();
+  if (window.renderHabilidades) window.renderHabilidades();
+}
+
+renderTudo();
+// Lê o banco (e migra o localStorage antigo) antes de mostrar a lista
+carregarDados().then(renderMenu);

@@ -1,0 +1,540 @@
+<!doctype html>
+<html lang="pt-BR">
+
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <title>Ficha de RPG</title>
+  <link rel="stylesheet" href="style.css" />
+  <link rel="stylesheet" href="habilidades.css" />
+</head>
+
+<body data-page="0" data-view="menu">
+  <!-- Aba inicial: menu de fichas -->
+  <section class="menu" id="menu" aria-label="Fichas">
+    <div class="page-fx">
+      <div class="fx">
+        <div class="tint"></div>
+        <div class="glow"></div>
+      </div>
+    </div>
+    <div class="page-scroll">
+      <div class="menu-inner">
+        <div class="menu-top">
+          <header class="page-header">
+            <small>Ficha de RPG</small>
+            <h1>Fichas</h1>
+          </header>
+          <button class="menu-export" id="menuExportAll" type="button" hidden>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"
+              stroke-linejoin="round" aria-hidden="true">
+              <path d="M12 4v11M7.5 10.5 12 15l4.5-4.5M5 19h14" />
+            </svg>
+            Exportar todas
+          </button>
+        </div>
+        <p class="menu-hint" id="menuHint" hidden>Nenhuma ficha ainda. Crie uma nova ou importe um arquivo .json.</p>
+        <div class="menu-grid" id="menuGrid"></div>
+      </div>
+    </div>
+  </section>
+  <input type="file" id="fichaFile" accept=".json,application/json" multiple hidden />
+  <main class="pager" id="pager">
+    <section class="page" id="perfil">
+      <div class="page-fx">
+        <div class="fx">
+          <div class="tint"></div>
+          <div class="glow"></div>
+        </div>
+      </div>
+      <div class="bg-art" id="bgArt"><img id="bgImg" alt="" /></div>
+
+      <div class="page-scroll">
+        <div class="profile-top sec-topo">
+          <button class="avatar" id="avatarBtn" type="button" aria-label="Trocar imagem do personagem">
+            <span class="eyes" aria-hidden="true">
+              <span class="eye-pair" style="--x: -22px; --y: 10px; --s: 1; --d: 0s; --t: 4.2s"><i></i><i></i></span>
+              <span class="eye-pair" style="--x: 70px; --y: -12px; --s: 0.8; --d: 1.3s; --t: 3.6s"><i></i><i></i></span>
+              <span class="eye-pair" style="--x: 90px; --y: 62px; --s: 0.9; --d: 0.7s; --t: 5s"><i></i><i></i></span>
+              <span class="eye-pair"
+                style="--x: -12px; --y: 84px; --s: 0.75; --d: 2.1s; --t: 4.6s"><i></i><i></i></span>
+              <span class="eye-pair" style="--x: 36px; --y: 96px; --s: 0.7; --d: 0.4s; --t: 3.9s"><i></i><i></i></span>
+              <span class="eye-pair" style="--x: 2px; --y: -14px; --s: 0.65; --d: 1.8s; --t: 4.4s"><i></i><i></i></span>
+            </span>
+            <svg id="avatarIcon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"
+              stroke-linecap="round" stroke-linejoin="round">
+              <circle cx="12" cy="8" r="4" />
+              <path d="M4 20c0-4 3.6-6 8-6s8 2 8 6" />
+            </svg>
+            <img id="avatarImg" alt="" hidden />
+          </button>
+          <input type="file" id="avatarFile" accept="image/*" hidden />
+          <div class="profile-info">
+            <input class="char-name" id="charName" type="text" placeholder="Nome do personagem" maxlength="40"
+              autocomplete="off" />
+            <div class="bars">
+              <button class="bar" data-bar="pv" type="button">
+                <div class="bar-head">
+                  <span class="bar-label">PV<em class="bar-state"></em></span>
+                  <span class="bar-val"></span>
+                </div>
+                <div class="bar-track">
+                  <div class="bar-fill"></div>
+                </div>
+              </button>
+              <button class="bar" data-bar="san" type="button">
+                <div class="bar-head">
+                  <span class="bar-label">SAN<em class="bar-state"></em></span>
+                  <span class="bar-val"></span>
+                </div>
+                <div class="bar-track">
+                  <div class="bar-fill"></div>
+                </div>
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Atributos -->
+        <div class="attrs sec-atributos">
+          <h2 class="section-title">Atributos</h2>
+          <div class="radar" id="radar-attrs">
+            <svg viewBox="0 0 100 112" aria-hidden="true">
+              <g class="rings"></g>
+              <g class="axes"></g>
+              <g class="shapes"></g>
+              <g class="dots"></g>
+            </svg>
+            <button class="attr" data-attr="forca" type="button">
+              <span class="attr-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"
+                  stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M6.5 6.5v11M17.5 6.5v11M3.5 9v6M20.5 9v6M6.5 12h11" />
+                </svg></span>
+              <span class="attr-text"><span class="attr-name">Força</span><span class="attr-val">0</span></span>
+            </button>
+            <button class="attr" data-attr="agilidade" type="button">
+              <span class="attr-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"
+                  stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M3 8h11a3 3 0 1 0-3-3" />
+                  <path d="M3 12h16a3 3 0 1 1-3 3" />
+                  <path d="M3 16h7" />
+                </svg></span>
+              <span class="attr-text"><span class="attr-name">Agilidade</span><span class="attr-val">0</span></span>
+            </button>
+            <button class="attr" data-attr="precisao" type="button">
+              <span class="attr-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"
+                  stroke-linecap="round" stroke-linejoin="round">
+                  <circle cx="12" cy="12" r="8" />
+                  <circle cx="12" cy="12" r="3.5" />
+                  <path d="M12 2v3M12 19v3M2 12h3M19 12h3" />
+                </svg></span>
+              <span class="attr-text"><span class="attr-name">Precisão</span><span class="attr-val">0</span></span>
+            </button>
+            <button class="attr" data-attr="intelecto" type="button">
+              <span class="attr-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"
+                  stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M9 18h6M10 21h4" />
+                  <path d="M12 3a6 6 0 0 0-3.5 10.9c.6.5 1 1.2 1 2.1h5c0-.9.4-1.6 1-2.1A6 6 0 0 0 12 3z" />
+                </svg></span>
+              <span class="attr-text"><span class="attr-name">Intelecto</span><span class="attr-val">0</span></span>
+            </button>
+            <button class="attr" data-attr="vigor" type="button">
+              <span class="attr-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"
+                  stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M12 3l8 3v6c0 4.5-3.2 7.8-8 9-4.8-1.2-8-4.5-8-9V6l8-3z" />
+                </svg></span>
+              <span class="attr-text"><span class="attr-name">Vigor</span><span class="attr-val">0</span></span>
+            </button>
+          </div>
+        </div>
+
+        <!-- Pontos ocultos -->
+        <div class="attrs sec-ocultos">
+          <h2 class="section-title">Pontos ocultos</h2>
+          <div class="radar" id="radar-hidden">
+            <svg viewBox="0 0 100 112" aria-hidden="true">
+              <g class="rings"></g>
+              <g class="axes"></g>
+              <g class="shapes"></g>
+              <g class="dots"></g>
+            </svg>
+            <button class="attr" data-attr="vinculo" type="button">
+              <span class="attr-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"
+                  stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1" />
+                  <path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1" />
+                </svg></span>
+              <span class="attr-text"><span class="attr-name">Vínculo</span><span class="attr-val">0</span></span>
+            </button>
+            <button class="attr" data-attr="fervor" type="button">
+              <span class="attr-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"
+                  stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M12 3c1 3.5 5 5.5 5 10a5 5 0 0 1-10 0c0-2 1-3 2-4 .3 1.2 1 2 2 2 0-3-.5-5 1-8z" />
+                </svg></span>
+              <span class="attr-text"><span class="attr-name">Fervor</span><span class="attr-val">0</span></span>
+            </button>
+            <button class="attr" data-attr="desejo" type="button">
+              <span class="attr-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"
+                  stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M12 3l2 6 6 3-6 3-2 6-2-6-6-3 6-3z" />
+                </svg></span>
+              <span class="attr-text"><span class="attr-name">Desejo</span><span class="attr-val">0</span></span>
+            </button>
+            <button class="attr" data-attr="memoria" type="button">
+              <span class="attr-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"
+                  stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M6 3h12M6 21h12M7 3v3.5L12 12l-5 5.5V21M17 3v3.5L12 12l5 5.5V21" />
+                </svg></span>
+              <span class="attr-text"><span class="attr-name">Memória</span><span class="attr-val">0</span></span>
+            </button>
+          </div>
+        </div>
+
+        <!-- Perícias (a lista é montada pelo script: PERICIAS) -->
+        <div class="attrs sec-pericias">
+          <h2 class="section-title">Perícias</h2>
+          <div class="pericias" id="pericias"></div>
+        </div>
+
+        <!-- Vínculos -->
+        <div class="attrs sec-vinculos">
+          <h2 class="section-title">Vínculos</h2>
+
+          <div class="vinc-block">
+            <div class="vinc-sub">Paranormal</div>
+            <div class="para-grid" id="paraGrid"></div>
+          </div>
+
+          <div class="vinc-block">
+            <div class="vinc-sub">Social</div>
+            <div class="social-list" id="socialList"></div>
+            <button class="social-add" id="socialAdd" type="button" aria-label="Importar vínculo"
+              title="Importar vínculo">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+                <path d="M12 5v14M5 12h14" />
+              </svg>
+            </button>
+            <input type="file" id="socialFile" accept=".json,application/json" multiple hidden />
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="page" id="status">
+      <div class="page-fx">
+        <div class="fx">
+          <div class="tint"></div>
+          <div class="glow"></div>
+        </div>
+      </div>
+      <div class="page-scroll">
+        <header class="page-header">
+          <small>Ficha</small>
+          <h1>Status</h1>
+        </header>
+        <div class="status-grid">
+          <div class="corpo">
+            <div class="corpo-fig" id="corpoFig"></div>
+            <div class="extras">
+              <div class="extras-titulo">Extras</div>
+              <div class="extras-grid" id="extraSlots"></div>
+            </div>
+          </div>
+          <aside class="inv" id="inv">
+            <h2 class="section-title">Inventário</h2>
+            <div class="peso" id="pesoBox" aria-live="polite">
+              <span class="peso-label">Peso<em class="peso-estado" id="pesoEstado"></em></span>
+              <span class="peso-val" id="pesoVal"></span>
+            </div>
+            <div class="inv-tabs" id="invTabs" role="tablist" aria-label="Categorias dos itens"></div>
+            <div class="inv-grid" id="invList"></div>
+          </aside>
+        </div>
+      </div>
+    </section>
+
+    <section class="page" id="habilidades">
+      <!-- Árvore de habilidades (somente visualização). Lógica em habilidades.js -->
+      <div class="hab-root" id="habRoot">
+        <canvas class="hab-particulas" id="habParticulas"></canvas>
+        <div class="hab-area" id="habArea">
+          <svg id="habConexoes" aria-hidden="true"></svg>
+        </div>
+        <p class="hab-vazio" id="habVazio" hidden>Nenhuma árvore de habilidades nesta ficha.<br />Use o botão no canto superior direito para importar um arquivo .json.</p>
+
+        <div class="hab-slots" id="habSlots" hidden>
+          <button class="hab-glass hab-slot-botao" id="habSlotBotao" type="button" aria-label="Trocar de árvore"></button>
+          <div class="hab-slot-menu" id="habSlotMenu"><div id="habSlotLista"></div></div>
+        </div>
+
+        <button class="hab-glass hab-menu-botao" id="habMenuBotao" type="button" aria-label="Importar ou exportar habilidades" title="Importar / Exportar">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4v13M3.5 13.5 7 17l3.5-3.5M17 20V7M13.5 10.5 17 7l3.5 3.5" /></svg>
+        </button>
+
+        <div class="hab-dica" id="habDica"></div>
+
+        <div class="hab-popup-fundo" id="habPopupFundo">
+          <div class="hab-popup">
+            <h2 id="habPopupNome"></h2>
+            <img class="hab-popup-imagem" id="habPopupImagem" alt="" />
+            <div class="hab-popup-tag" id="habPopupTag"></div>
+            <div class="hab-popup-descricao" id="habPopupDescricao"></div>
+            <div class="hab-popup-requisito" id="habPopupRequisito"></div>
+            <button class="hab-popup-botao" id="habPopupDesbloquear" type="button">Desbloquear</button>
+          </div>
+        </div>
+
+        <!-- Menu que expande a partir do botão: só Importar e Exportar -->
+        <div class="hab-menu" id="habMenu" aria-hidden="true">
+          <button class="hab-glass hab-menu-fechar" id="habMenuFechar" type="button" aria-label="Fechar">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18" /></svg>
+          </button>
+          <div class="hab-cards">
+            <button class="hab-card" id="habImportar" type="button" style="--c: #4cc2ff">
+              <span class="hab-card-ico"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11M7.5 10.5 12 15l4.5-4.5M5 19h14" /></svg></span>
+              <strong>Importar</strong>
+              <small>De um arquivo .json</small>
+            </button>
+            <button class="hab-card" id="habExportar" type="button" style="--c: #ff5c7a">
+              <span class="hab-card-ico"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V4M7.5 8.5 12 4l4.5 4.5M5 19h14" /></svg></span>
+              <strong>Exportar</strong>
+              <small>Para um arquivo .json</small>
+            </button>
+          </div>
+        </div>
+        <input type="file" id="habArquivo" accept=".json,application/json" hidden />
+      </div>
+    </section>
+
+    <section class="page" id="rolagens">
+      <div class="page-fx">
+        <div class="fx">
+          <div class="tint"></div>
+          <div class="glow"></div>
+        </div>
+      </div>
+      <div class="page-scroll">
+        <div class="arena" id="arena">
+          <svg viewBox="0 0 100 100" aria-hidden="true">
+            <polygon class="oct-main"
+              points="95.27,68.75 68.75,95.27 31.25,95.27 4.73,68.75 4.73,31.25 31.25,4.73 68.75,4.73 95.27,31.25" />
+            <polygon class="oct-inner"
+              points="92.1,67.4 67.4,92.1 32.6,92.1 7.9,67.4 7.9,32.6 32.6,7.9 67.4,7.9 92.1,32.6" />
+          </svg>
+          <div class="dice-layer" id="diceLayer"></div>
+          <div class="roll-center" aria-live="polite">
+            <div class="roll-total idle" id="rollTotal">—</div>
+            <div class="roll-sub" id="rollSub">Escolha os dados</div>
+          </div>
+        </div>
+
+        <div class="roll-actions">
+          <button class="act-btn" id="attrBtn" type="button">Atributo</button>
+          <button class="act-btn" id="periciaBtn" type="button">Perícia</button>
+        </div>
+
+        <div class="dice-tray" id="diceTray"></div>
+
+        <div class="roll-row">
+
+          <button class="roll-btn" id="rollBtn" type="button" aria-label="Rolar dados">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"
+              stroke-linejoin="round">
+              <rect x="2.5" y="2.5" width="11" height="11" rx="2.5" />
+              <circle cx="5.7" cy="5.7" r="0.9" fill="currentColor" stroke="none" />
+              <circle cx="8" cy="8" r="0.9" fill="currentColor" stroke="none" />
+              <circle cx="10.3" cy="10.3" r="0.9" fill="currentColor" stroke="none" />
+              <path d="M17 9.5l4.5 5-4.5 6.5-4.5-6.5z" />
+              <path d="M12.5 14.5h9" />
+            </svg>
+          </button>
+          <button class="clear-btn" id="clearBtn" type="button" aria-label="Limpar dados da mesa" disabled>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"
+              stroke-linejoin="round">
+              <path d="M4 7h16M10 11v6M14 11v6M6 7l1 12h10l1-12M9 7V4h6v3" />
+            </svg>
+          </button>
+        </div>
+
+        <section class="hist" aria-label="Histórico de rolagens">
+          <div class="hist-head">
+            <h3>Histórico</h3>
+            <button id="histClear" type="button">Limpar</button>
+          </div>
+          <div class="hist-list" id="histList"></div>
+        </section>
+      </div>
+    </section>
+  </main>
+
+  <nav class="nav" id="nav">
+    <button class="nav-menu" id="navMenu" type="button" aria-label="Menu de fichas" title="Voltar às fichas">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"
+        stroke-linejoin="round" aria-hidden="true">
+        <rect x="4" y="4" width="6.5" height="6.5" rx="1.6" />
+        <rect x="13.5" y="4" width="6.5" height="6.5" rx="1.6" />
+        <rect x="4" y="13.5" width="6.5" height="6.5" rx="1.6" />
+        <rect x="13.5" y="13.5" width="6.5" height="6.5" rx="1.6" />
+      </svg>
+    </button>
+    <button class="active">Perfil</button>
+    <button>Status</button>
+    <button>Habilidades</button>
+    <button>Rolagens</button>
+  </nav>
+
+  <!-- Popup de edição das barras -->
+  <div class="modal" id="modal">
+    <div class="sheet" id="sheet">
+      <h2 id="modalTitle"></h2>
+      <div class="field" id="curField">
+        <label id="curLabel">Valor atual</label>
+        <div class="stepper">
+          <button type="button" data-act="cur-" aria-label="Diminuir valor atual">
+            −
+          </button>
+          <input type="number" inputmode="numeric" id="curInput" />
+          <button type="button" data-act="cur+" aria-label="Aumentar valor atual">
+            +
+          </button>
+        </div>
+      </div>
+      <div class="field" id="maxField">
+        <label>Valor máximo</label>
+        <div class="stepper">
+          <button type="button" data-act="max-" aria-label="Diminuir valor máximo">
+            −
+          </button>
+          <input type="number" inputmode="numeric" id="maxInput" />
+          <button type="button" data-act="max+" aria-label="Aumentar valor máximo">
+            +
+          </button>
+        </div>
+      </div>
+      <!-- Campos das perícias -->
+      <div class="dice-fields" id="diceFields" style="display: none">
+        <div class="dice-preview roll" id="dicePreview"></div>
+        <div class="field" id="qtdField">
+          <label>Quantidade de dados</label>
+          <div class="stepper">
+            <button type="button" data-dact="qtd-" aria-label="Diminuir quantidade">
+              −
+            </button>
+            <input type="number" inputmode="numeric" id="qtdInput" />
+            <button type="button" data-dact="qtd+" aria-label="Aumentar quantidade">
+              +
+            </button>
+          </div>
+        </div>
+        <div class="field">
+          <label>Dado <small>· toque de novo no escolhido para tirar</small></label>
+          <div class="dice-picker" id="dicePicker"></div>
+        </div>
+        <div class="field">
+          <label>Bônus</label>
+          <div class="stepper">
+            <button type="button" data-dact="bonus-" aria-label="Diminuir bônus">
+              −
+            </button>
+            <input type="number" inputmode="numeric" id="bonusInput" />
+            <button type="button" data-dact="bonus+" aria-label="Aumentar bônus">
+              +
+            </button>
+          </div>
+        </div>
+      </div>
+      <button class="close-btn" id="closeBtn" type="button">Pronto</button>
+    </div>
+  </div>
+
+  <!-- Popup do vínculo social (desktop) -->
+  <div class="modal" id="socialModal">
+    <div class="sheet">
+      <div class="para-hero">
+        <div class="social-big" id="socialBig"></div>
+        <h2 id="socialTitle"></h2>
+        <span class="para-point" id="socialStage"></span>
+      </div>
+      <div class="hearts-big" id="socialHearts"></div>
+      <div class="confirm-row">
+        <button class="close-btn neutral" id="socialRemove" type="button">Remover</button>
+        <button class="close-btn" id="socialDone" type="button">Pronto</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Confirmação de exclusão -->
+  <div class="modal" id="confirmModal" style="--c: #ff6b6b">
+    <div class="sheet">
+      <h2 id="confirmTitle">Remover vínculo</h2>
+      <p class="confirm-text" id="confirmText"></p>
+      <div class="confirm-row">
+        <button class="close-btn neutral" id="confirmNo" type="button">Cancelar</button>
+        <button class="close-btn" id="confirmYes" type="button">Remover</button>
+      </div>
+    </div>
+  </div>
+  <div class="toast" id="toast"></div>
+
+  <!-- Seletor de atributo / perícia (Rolagens) -->
+  <div class="modal" id="pickModal">
+    <div class="sheet" id="pickSheet" style="--c: var(--rolagens-primary)">
+      <h2 id="pickTitle"></h2>
+      <div class="pick-list" id="pickList"></div>
+      <button class="close-btn neutral" id="pickClose" type="button">Fechar</button>
+    </div>
+  </div>
+
+  <!-- Estado de um membro do corpo (Status) -->
+  <div class="modal" id="corpoModal">
+    <div class="sheet" style="--c: var(--status-primary)">
+      <h2 id="corpoTitle"></h2>
+      <div class="pick-list" id="corpoOpts"></div>
+      <button class="close-btn neutral" id="corpoClose" type="button">Fechar</button>
+    </div>
+  </div>
+
+  <!-- Item de um membro do corpo (Status): inventário e valores -->
+  <div class="modal" id="itemModal">
+    <div class="sheet" style="--c: var(--inventario-primary)">
+      <h2 id="itemTitle"></h2>
+      <div id="itemBody"></div>
+    </div>
+  </div>
+  <input type="file" id="itemFile" accept=".json,application/json" multiple hidden />
+
+  <!-- Bônus das rolagens -->
+  <div class="modal" id="bonusModal">
+    <div class="sheet" style="--c: var(--rolagens-primary)">
+      <h2>Bônus da rolagem</h2>
+      <div class="field">
+        <div class="stepper">
+          <button type="button" data-bact="-" aria-label="Diminuir bônus">−</button>
+          <input type="number" inputmode="numeric" id="bonusRollInput" />
+          <button type="button" data-bact="+" aria-label="Aumentar bônus">+</button>
+        </div>
+      </div>
+      <button class="close-btn" id="bonusDone" type="button">Pronto</button>
+    </div>
+  </div>
+
+  <!-- Popup dos vínculos paranormais -->
+  <div class="modal" id="paraModal">
+    <div class="sheet">
+      <div class="para-hero">
+        <div class="para-big" id="paraBig"></div>
+        <h2 id="paraTitle"></h2>
+        <span class="para-point" id="paraPoint"></span>
+      </div>
+      <p class="para-desc" id="paraDesc" style="margin-top: 16px"></p>
+      <button class="close-btn" id="paraBind" type="button">Vincular</button>
+    </div>
+  </div>
+
+  <script src="icones.js"></script>
+  <script src="imagens.js"></script>
+  <script src="script.js"></script>
+  <script src="habilidades.js"></script>
+</body>
+
+</html>
