@@ -400,12 +400,7 @@
      04 · HABILIDADES (NÓS) E CONEXÕES
      ======================================================================== */
 
-  const PRISMA_SVG =
-    '<svg class="prismaSvg" viewBox="0 0 100 100" aria-hidden="true">' +
-    '<path class="pContorno" d="M50 4L89.84 27L89.84 73L50 96L10.16 73L10.16 27Z"></path></svg>';
-  const CADEADO_SVG =
-    '<svg viewBox="0 0 22 26" aria-hidden="true"><path class="cArco" d="M6 12V8a5 5 0 0 1 10 0v4"></path>' +
-    '<rect class="cCorpo" x="2" y="11" width="18" height="14" rx="3"></rect></svg>';
+  // PRISMA_SVG e CADEADO_SVG vêm de assets.js.
 
   const raioConexao = (c) => (c.tipo === "prisma" ? 27 : 30);
   const encontrarTag = (id) => tags.find((t) => t.id === id) || null;
@@ -1084,6 +1079,7 @@
     slotBotao.textContent = atual ? atual.nome : "Slots";
     slotLista.innerHTML = "";
     h.slots.forEach((s) => {
+      if (s.id === slotAtualId) return; // o slot atual já aparece no botão
       const b = document.createElement("button");
       b.type = "button";
       b.className = "hab-slot-item" + (s.id === slotAtualId ? " ativo" : "");

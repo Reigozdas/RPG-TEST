@@ -407,15 +407,13 @@ const CHARTS = [
 ];
 
 /* ----- Vínculos paranormais ----- */
-// svgIcon e ICON_CHECK vêm de icones.js.
+// svgIcon, ICON_CHECK e ICONE_PARANORMAL vêm de assets.js.
 const PARANORMAL = [
   {
     id: "elo",
     nome: "O Elo",
     ponto: "vinculo",
-    icone: svgIcon(
-      '<path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1"/><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/>',
-    ),
+    icone: ICONE_PARANORMAL.elo,
     descricao:
       "Uma ligação invisível que prende o personagem a algo além do véu. Quanto mais forte o elo, mais difícil é se afastar.",
   },
@@ -423,9 +421,7 @@ const PARANORMAL = [
     id: "chama",
     nome: "A Chama",
     ponto: "fervor",
-    icone: svgIcon(
-      '<path d="M12 3c1 3.5 5 5.5 5 10a5 5 0 0 1-10 0c0-2 1-3 2-4 .3 1.2 1 2 2 2 0-3-.5-5 1-8z"/>',
-    ),
+    icone: ICONE_PARANORMAL.chama,
     descricao:
       "Uma devoção ardente que consome e fortalece. Ela dá coragem para seguir em frente, mas cobra o seu preço.",
   },
@@ -433,7 +429,7 @@ const PARANORMAL = [
     id: "anseio",
     nome: "O Anseio",
     ponto: "desejo",
-    icone: svgIcon('<path d="M12 3l2 6 6 3-6 3-2 6-2-6-6-3 6-3z"/>'),
+    icone: ICONE_PARANORMAL.anseio,
     descricao:
       "Uma vontade que nunca se sacia. Ela sussurra promessas e empurra o personagem para além dos próprios limites.",
   },
@@ -441,9 +437,7 @@ const PARANORMAL = [
     id: "eco",
     nome: "O Eco",
     ponto: "memoria",
-    icone: svgIcon(
-      '<path d="M6 3h12M6 21h12M7 3v3.5L12 12l-5 5.5V21M17 3v3.5L12 12l5 5.5V21"/>',
-    ),
+    icone: ICONE_PARANORMAL.eco,
     descricao:
       "Lembranças que ficaram gravadas no outro lado e ainda ecoam. Elas guardam respostas, e também feridas antigas.",
   },
@@ -576,6 +570,18 @@ function dieSVG(dado) {
     '" font-weight="700">' +
     (faces || "?") +
     "</text></svg>"
+  );
+}
+
+/* Ícone do dado customizado: passa pelos formatos dos dados existentes, com "?" no lugar do número */
+function dieCustomSVG() {
+  const ordem = [4, 6, 8, 10, 12, 20, 100];
+  return (
+    '<svg class="roll-die dc-die" viewBox="0 0 24 24" aria-hidden="true">' +
+    ordem
+      .map((f, i) => '<g class="dc-forma" style="--i:' + i + '">' + DIE_SHAPES[f] + "</g>")
+      .join("") +
+    '<text x="12" y="12.6" text-anchor="middle" dominant-baseline="central" font-size="11" font-weight="800">?</text></svg>'
   );
 }
 
@@ -814,7 +820,7 @@ function slotTema(filho, aoExcluir) {
     x.className = "theme-del";
     x.title = "Excluir preset";
     x.setAttribute("aria-label", "Excluir preset");
-    x.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" aria-hidden="true"><path d="M7 7l10 10M17 7 7 17"/></svg>';
+    x.innerHTML = ICON_TEMA_EXCLUIR;
     x.addEventListener("click", aoExcluir);
     w.appendChild(x);
   }
@@ -860,7 +866,7 @@ function renderTemaOpcoes(sincronizar = true) {
   novo.className = "theme-swatch novo";
   novo.title = "Salvar o tema atual como preset";
   novo.setAttribute("aria-label", "Salvar o tema atual como preset");
-  novo.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>';
+  novo.innerHTML = ICON_TEMA_NOVO;
   novo.addEventListener("click", salvarPreset);
   themeGridSalvos.appendChild(slotTema(novo));
 
@@ -1669,6 +1675,7 @@ socialFile.addEventListener("change", async () => {
   const subEl = document.getElementById("rollSub");
   const tray = document.getElementById("diceTray");
   const rollBtn = document.getElementById("rollBtn");
+  rollBtn.innerHTML = ICONE_ROLAR; // ícone vem de assets.js
   const clearBtn = document.getElementById("clearBtn");
   const attrBtn = document.getElementById("attrBtn");
   const periciaBtn = document.getElementById("periciaBtn");
@@ -1697,7 +1704,9 @@ socialFile.addEventListener("change", async () => {
     return (
       '<svg class="roll-die" viewBox="0 0 24 24" aria-hidden="true" data-die="' +
       faces +
-      '">' +
+      '"' +
+      (DIE_SHAPES[faces] ? "" : ' data-custom="1"') +
+      ">" +
       shape +
       '<text x="12" y="' +
       y +
@@ -1744,6 +1753,26 @@ socialFile.addEventListener("change", async () => {
     cols[f] = { wrap, cnt };
   });
 
+  // Dado customizado: o valor do dado é escolhido num popup
+  let filaCustom = []; // faces de cada dado customizado na fila
+  let customFaces = 30;
+  const customWrap = document.createElement("div");
+  customWrap.className = "dt";
+  const customCnt = document.createElement("button");
+  customCnt.type = "button";
+  customCnt.className = "dt-count";
+  customCnt.addEventListener("click", () => {
+    filaCustom = [];
+    atualizarBandeja();
+  });
+  const customDie = document.createElement("button");
+  customDie.type = "button";
+  customDie.className = "dt-die custom";
+  customDie.setAttribute("aria-label", "Adicionar dado customizado (segure para editar)");
+  customDie.innerHTML = dieCustomSVG();
+  customWrap.append(customCnt, customDie);
+  tray.appendChild(customWrap);
+
   // Botão de bônus (no lugar do último dado)
   const bonusWrap = document.createElement("div");
   bonusWrap.className = "dt";
@@ -1771,6 +1800,13 @@ socialFile.addEventListener("change", async () => {
         fila[f] + "× d" + f + " — tocar para zerar",
       );
     });
+    total += filaCustom.length;
+    customWrap.classList.toggle("on", filaCustom.length > 0);
+    customCnt.textContent = filaCustom.length;
+    customCnt.setAttribute(
+      "aria-label",
+      filaCustom.length + "× dado customizado — tocar para zerar",
+    );
     bonusWrap.classList.toggle("on", bonus !== 0);
     bonusCnt.textContent = sinal(bonus);
     bonusCnt.setAttribute("aria-label", "Bônus " + sinal(bonus) + " — tocar para zerar");
@@ -1825,7 +1861,10 @@ socialFile.addEventListener("change", async () => {
 
   /* ----- Painel central (total e resumo) ----- */
   function resumo(lista) {
-    return TODAS.map((f) => {
+    const extras = [...new Set(lista.map((d) => d.faces))]
+      .filter((f) => !TODAS.includes(f))
+      .sort((a, b) => a - b);
+    return TODAS.concat(extras).map((f) => {
       const n = lista.filter((d) => d.faces === f).length;
       return n ? n + "d" + f : "";
     })
@@ -2108,6 +2147,7 @@ socialFile.addEventListener("change", async () => {
     FACES.forEach((f) => {
       for (let i = 0; i < fila[f]; i++) lista.push(f);
     });
+    filaCustom.forEach((f) => lista.push(f));
     const pc = cfgPericia();
     for (let i = 0; i < pc.qtd; i++) lista.push(pc.faces);
     if (!lista.length && !pc.bonus) {
@@ -2244,6 +2284,86 @@ socialFile.addEventListener("change", async () => {
     if (e.target === bonusModal) fecharBonus();
   });
 
+  /* ----- Popup do dado customizado ----- */
+  const customModal = document.getElementById("customModal");
+  const customInput = document.getElementById("customFacesInput");
+  const customAdd = document.getElementById("customAdd");
+  const setCustom = (v) => {
+    customFaces = clampInt(v, 2, 1000, customFaces);
+    customInput.value = customFaces;
+  };
+  const customLista = document.getElementById("customList");
+  function renderCustomLista() {
+    customLista.innerHTML = "";
+    if (!filaCustom.length) {
+      const v = document.createElement("div");
+      v.className = "custom-vazio";
+      v.textContent = "Nenhum dado adicionado";
+      customLista.appendChild(v);
+      return;
+    }
+    filaCustom.forEach((f, i) => {
+      const c = document.createElement("button");
+      c.type = "button";
+      c.className = "custom-chip";
+      c.textContent = "d" + f;
+      c.setAttribute("aria-label", "Remover d" + f);
+      c.addEventListener("click", () => {
+        filaCustom.splice(i, 1);
+        renderCustomLista();
+        atualizarBandeja();
+      });
+      customLista.appendChild(c);
+    });
+  }
+  const abrirCustom = () => {
+    setCustom(customFaces);
+    renderCustomLista();
+    customModal.classList.add("open");
+  };
+  const adicionarCustom = () => {
+    setCustom(customInput.value);
+    if (filaCustom.length < MAX_POR_DADO) filaCustom.push(customFaces);
+    renderCustomLista();
+    atualizarBandeja();
+  };
+  // Tocar: adiciona o dado com o último valor. Segurar: abre o popup (valor e remoção).
+  let customHold = null;
+  let customSegurou = false;
+  customDie.addEventListener("pointerdown", () => {
+    customSegurou = false;
+    clearTimeout(customHold);
+    customHold = setTimeout(() => {
+      customSegurou = true;
+      abrirCustom();
+    }, 450);
+  });
+  ["pointerup", "pointerleave", "pointercancel"].forEach((ev) =>
+    customDie.addEventListener(ev, () => clearTimeout(customHold)),
+  );
+  customDie.addEventListener("contextmenu", (e) => e.preventDefault());
+  customDie.addEventListener("click", () => {
+    if (customSegurou) {
+      customSegurou = false;
+      return;
+    }
+    if (filaCustom.length < MAX_POR_DADO) filaCustom.push(customFaces);
+    atualizarBandeja();
+  });
+  customModal.querySelectorAll("[data-cact]").forEach((b) =>
+    b.addEventListener("click", () =>
+      setCustom(customFaces + (b.dataset.cact === "+" ? 1 : -1)),
+    ),
+  );
+  customInput.addEventListener("change", () => setCustom(customInput.value));
+  customAdd.addEventListener("click", adicionarCustom);
+  customInput.addEventListener("keydown", (e) => {
+    if (e.key === "Enter") adicionarCustom();
+  });
+  customModal.addEventListener("click", (e) => {
+    if (e.target === customModal) customModal.classList.remove("open");
+  });
+
   /* ----- Modo re-roll ----- */
   const iconeRolar = rollBtn.innerHTML;
   let reroll = false;
@@ -2358,7 +2478,7 @@ socialFile.addEventListener("change", async () => {
   }
 
   /* ----- Figura do corpo (SVG) ----- */
-  // MOLDES (imagem + contornos das partes) vem de imagens.js.
+  // MOLDES (imagem + contornos das partes) vem de assets.js.
 
   const fig = document.getElementById("corpoFig");
   const svgs = {};
@@ -2470,9 +2590,7 @@ socialFile.addEventListener("change", async () => {
   }
 
   /* ----- Proteção: leitura fixa; segurar o escudo quebra / conserta ----- */
-  const CINZA_QUEBRADO = "#8a8a96";
-  const ESCUDO_SVG =
-    '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l8 3v6c0 4.5-3.2 7.8-8 9-4.8-1.2-8-4.5-8-9V6l8-3z"/></svg>';
+  const COR_QUEBRADO = "#f97316";
 
   // Proteção única (sem tipos): vira uma entrada com o mesmo formato das proteções por tipo
   const protecaoSimples = (it) => ({
@@ -2488,7 +2606,7 @@ socialFile.addEventListener("change", async () => {
       : it && it.protection > 0
         ? [protecaoSimples(it)]
         : [];
-  const corProt = (p) => (p.broken ? CINZA_QUEBRADO : p.color || "#8a8a9a");
+  const corProt = (p) => (p.broken ? COR_QUEBRADO : p.color || "#8a8a9a");
   const totalProt = (it) => protecoesDe(it).reduce((a, p) => a + (p.broken ? 0 : p.value), 0);
 
   // Segurar (toque ou mouse) por ~0,55 s dispara fn; o toque curto não faz nada
@@ -2503,7 +2621,7 @@ socialFile.addEventListener("change", async () => {
       parar();
       t = setTimeout(() => {
         t = null;
-        if (navigator.vibrate) navigator.vibrate(25);
+        if (navigator.vibrate) navigator.vibrate(30);
         fn();
       }, ms || 550);
     });
@@ -2516,8 +2634,11 @@ socialFile.addEventListener("change", async () => {
       }
     });
   }
-  function alternarQuebrado(p) {
-    p.broken = !p.broken;
+  // Todas as proteções do item quebram / consertam juntas
+  function alternarQuebrado(it) {
+    const lista = protecoesDe(it);
+    const quebrar = lista.some((q) => !q.broken);
+    lista.forEach((q) => { q.broken = quebrar; });
     save();
     renderSlots();
   }
@@ -2579,10 +2700,10 @@ socialFile.addEventListener("change", async () => {
           ch.title = x.type + " " + x.value + (x.broken ? " (quebrada)" : "");
           ch.setAttribute("aria-label", "Proteção " + x.type + " " + x.value + (x.broken ? " (quebrada)" : ""));
           const ico = el("span", "chip-ico");
-          ico.insertAdjacentHTML("beforeend", ESCUDO_MINI);
+          ico.insertAdjacentHTML("beforeend", ESCUDO_MINI + ESCUDO_QUEBRADO);
           ch.appendChild(ico);
           ch.appendChild(document.createTextNode(String(x.value)));
-          segurar(ch, () => alternarQuebrado(x));
+          segurar(ch, () => alternarQuebrado(item));
           pc.appendChild(ch);
         });
       }
@@ -2643,8 +2764,7 @@ socialFile.addEventListener("change", async () => {
     b.className = "inv-cell inv-add";
     b.title = "Importar item";
     b.setAttribute("aria-label", "Importar item");
-    b.innerHTML =
-      '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>';
+    b.innerHTML = ICON_IMPORTAR_ITEM;
     b.addEventListener("click", () => itemFile.click());
     return b;
   }
@@ -2735,6 +2855,7 @@ socialFile.addEventListener("change", async () => {
 
   function mostrarLista() {
     itemBody.innerHTML = "";
+    itemTitle.classList.remove("com-voltar");
     itemModal.firstElementChild.scrollTop = 0;
     const atual = state.slots[parteAtual];
     const lista = el("div", "pick-list");
@@ -2853,15 +2974,16 @@ socialFile.addEventListener("change", async () => {
     };
 
     // Escudo com o valor dentro (somente leitura); segurar quebra / conserta
-    const criarEscudo = (p, aoMudar) => {
+    const criarEscudo = (p, aoMudar, aoSegurar) => {
       const esc = el("div", "prot-shield");
       esc.setAttribute("role", "button");
       esc.tabIndex = 0;
-      esc.innerHTML = ESCUDO_SVG;
+      esc.innerHTML = ESCUDO_MINI + ESCUDO_QUEBRADO;
       const num = el("span", "prot-num");
       esc.appendChild(num);
       const atualizar = () => {
         num.textContent = p.value;
+        esc.style.setProperty("--c", corProt(p));
         esc.classList.toggle("broken", !!p.broken);
         esc.setAttribute(
           "aria-label",
@@ -2871,11 +2993,13 @@ socialFile.addEventListener("change", async () => {
         if (aoMudar) aoMudar();
       };
       segurar(esc, () => {
+        if (aoSegurar) return aoSegurar();
         p.broken = !p.broken;
         save();
         atualizar();
         renderSlots();
       });
+      esc._atualizar = atualizar;
       atualizar();
       return esc;
     };
@@ -2898,7 +3022,7 @@ socialFile.addEventListener("change", async () => {
       const tit = el("span", "dano-titulo");
       tit.insertAdjacentHTML(
         "beforeend",
-        '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14.5 17.5 3 6V3h3l11.5 11.5"/><path d="M13 19l6-6"/><path d="M16 16l4 4"/><path d="M19 21l2-2"/></svg>'
+        ICON_DANO
       );
       tit.appendChild(el("span", "", "Dano"));
       d.appendChild(tit);
@@ -2926,21 +3050,34 @@ socialFile.addEventListener("change", async () => {
         total.innerHTML = "";
         total.append(el("span", "", "Proteção total"), el("span", "", String(totalProt(it))));
       };
+      const grade = el("div", "prot-escudos");
+      const escudos = [];
+      const alternarTodos = () => {
+        const quebrar = it.protections.some((q) => !q.broken);
+        it.protections.forEach((q) => { q.broken = quebrar; });
+        save();
+        escudos.forEach((e) => e._atualizar());
+        renderSlots();
+      };
       it.protections.forEach((p) => {
         const row = el("div", "prot-row");
         const nome = el("div", "prot-row-nome");
-        const esc = criarEscudo(p, () => {
-          row.style.setProperty("--c", corProt(p));
-          row.classList.toggle("broken", !!p.broken);
-          somar();
-        });
+        const esc = criarEscudo(
+          p,
+          () => {
+            row.style.setProperty("--c", corProt(p));
+            row.classList.toggle("broken", !!p.broken);
+            somar();
+          },
+          alternarTodos,
+        );
+        escudos.push(esc);
         nome.append(esc, el("span", "", p.type));
         row.appendChild(nome);
-        box.appendChild(row);
+        grade.appendChild(row);
       });
+      box.appendChild(grade);
       somar();
-      box.appendChild(total);
-      box.appendChild(el("div", "prot-dica", "Segure um escudo para quebrar ou consertar"));
       return box;
     };
 
@@ -3006,19 +3143,29 @@ socialFile.addEventListener("change", async () => {
     }
     if (it.type === "espolio") itemBody.appendChild(campo("Quantidade", "quantity"));
 
-    const linha = el("div", "confirm-row");
     const equipadoAqui = parteAtual && state.slots[parteAtual] === id;
-    if (parteAtual) linha.appendChild(botao("close-btn neutral", "Voltar", mostrarLista));
+    // Voltar: seta no topo esquerdo do popup
+    if (parteAtual) {
+      const voltar = botao("icon-back", "", mostrarLista);
+      voltar.title = "Voltar";
+      voltar.setAttribute("aria-label", "Voltar");
+      itemBody.appendChild(voltar);
+      itemTitle.classList.add("com-voltar");
+    }
     if (equipadoAqui) {
-      linha.appendChild(
-        botao("close-btn neutral", ehExtra(parteAtual) ? "Desequipar" : "Remover do membro", () => {
-          state.slots[parteAtual] = null;
-          tocarAudio("desequipar");
-          save();
-          renderSlots();
-          fecharItens();
-        }),
-      );
+      // Remover do membro: botão circular de destaque no canto superior direito
+      const rotulo = ehExtra(parteAtual) ? "Desequipar" : "Remover do membro";
+      const remover = botao("icon-remove", "", () => {
+        state.slots[parteAtual] = null;
+        tocarAudio("desequipar");
+        save();
+        renderSlots();
+        fecharItens();
+      });
+      remover.innerHTML = ICONE_DESCARTAR;
+      remover.title = rotulo;
+      remover.setAttribute("aria-label", rotulo);
+      itemBody.appendChild(remover);
     } else {
       // Excluir item: botão circular com lixeira no canto superior direito do popup
       const lixo = botao("icon-del", "", () => {
@@ -3036,7 +3183,6 @@ socialFile.addEventListener("change", async () => {
       lixo.setAttribute("aria-label", "Excluir do inventário");
       itemBody.appendChild(lixo);
     }
-    if (linha.childNodes.length) itemBody.appendChild(linha);
   }
 
   /* ----- Inventário: importação de itens (.json) ----- */
@@ -3189,16 +3335,7 @@ const menuExportAll = document.getElementById("menuExportAll");
 const fichaFile = document.getElementById("fichaFile");
 const FORMATO = "ficha-rpg"; // marca dos arquivos exportados
 
-const svgMenu = (caminho) =>
-  '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" ' +
-  'stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
-  caminho + "</svg>";
-const MENU_ICONES = {
-  baixar: svgMenu('<path d="M12 4v11M7.5 10.5 12 15l4.5-4.5M5 19h14"/>'),
-  subir: svgMenu('<path d="M12 15V4M7.5 8.5 12 4l4.5 4.5M5 19h14"/>'),
-  mais: svgMenu('<path d="M12 5v14M5 12h14"/>'),
-  lixo: svgMenu('<path d="M4 7h16M10 11v6M14 11v6M6 7l1 12h10l1-12M9 7V4h6v3"/>'),
-};
+// MENU_ICONES vem de assets.js.
 
 function mk(tag, cls, texto) {
   const n = document.createElement(tag);
@@ -3499,3 +3636,200 @@ function renderTudo() {
 renderTudo();
 // Lê o banco (e migra o localStorage antigo) antes de mostrar a lista
 carregarDados().then(renderMenu);
+
+/* ========================================================================
+   15 · ONDA DO STATUS
+   Fitas translúcidas animadas em canvas, na base da página Status.
+   Só desenha com a página Status aberta. A cor vem de --primary.
+   ======================================================================== */
+(function () {
+  const cv = document.getElementById("ondaCanvas");
+  if (!cv) return;
+  const ctx = cv.getContext("2d");
+  const reduzir = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const TAU = Math.PI * 2;
+  const PASSOS = 56; // pontos por curva
+  const FIOS = 34; // fios finos dentro da fita principal
+  let W = 0;
+  let H = 0;
+  let dpr = 1;
+  let cor = [30, 217, 181];
+  let rodando = false;
+  let ultimo = 0;
+  let quadros = 0;
+  const t0 = performance.now();
+
+  /* ----- Formas (valores de 0 a 1 da altura; u é a posição horizontal 0..1) ----- */
+  // Fita principal: duas bordas que se cruzam e formam torções
+  const fitaA = (u, t) =>
+    0.64 - 0.3 * u + 0.09 * Math.sin(TAU * 0.85 * u + 0.5 * t) + 0.035 * Math.sin(TAU * 2.0 * u - 0.7 * t);
+  const fitaB = (u, t) =>
+    0.7 - 0.3 * u + 0.1 * Math.sin(TAU * 0.85 * u + 0.5 * t + 1.5) + 0.04 * Math.sin(TAU * 1.7 * u - 0.6 * t + 0.8);
+  // Corpo grande embaixo (bojo da direita)
+  const baixoTopo = (u, t) =>
+    0.56 + 0.1 * Math.sin(TAU * 0.7 * u + 0.4 * t + 2.0) + 0.04 * Math.sin(TAU * 1.5 * u - 0.5 * t);
+  const baixoFim = (u, t) => 0.98 + 0.02 * Math.sin(TAU * 0.6 * u + 0.3 * t);
+  // Corpo de cima (bojo do meio)
+  const cimaTopo = (u, t) =>
+    0.3 + 0.09 * Math.sin(TAU * 0.8 * u + 0.35 * t + 4.0) + 0.04 * Math.sin(TAU * 1.9 * u - 0.45 * t + 1.0);
+
+  /* ----- Cor ----- */
+  function lerCor() {
+    const v = getComputedStyle(cv).getPropertyValue("--primary").trim();
+    let m = v.match(/^#([0-9a-f]{6})$/i);
+    if (m) {
+      const n = parseInt(m[1], 16);
+      cor = [n >> 16, (n >> 8) & 255, n & 255];
+      return;
+    }
+    m = v.match(/^#([0-9a-f])([0-9a-f])([0-9a-f])$/i);
+    if (m) {
+      cor = [m[1], m[2], m[3]].map((h) => parseInt(h + h, 16));
+      return;
+    }
+    m = v.match(/rgba?\(\s*([\d.]+)[\s,]+([\d.]+)[\s,]+([\d.]+)/);
+    if (m) {
+      cor = [+m[1], +m[2], +m[3]];
+      return;
+    }
+    m = v.match(/color\(\s*srgb\s+([\d.]+)\s+([\d.]+)\s+([\d.]+)/);
+    if (m) cor = [+m[1] * 255, +m[2] * 255, +m[3] * 255];
+  }
+  const rgba = (c, a) => "rgba(" + (c[0] | 0) + "," + (c[1] | 0) + "," + (c[2] | 0) + "," + a + ")";
+  const clarear = (c, k) => c.map((x) => x + (255 - x) * k);
+
+  /* ----- Tamanho ----- */
+  function medir() {
+    const w = cv.clientWidth;
+    const h = cv.clientHeight;
+    if (!w || !h) return false;
+    dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const pw = Math.round(w * dpr);
+    const ph = Math.round(h * dpr);
+    if (cv.width !== pw || cv.height !== ph) {
+      cv.width = pw;
+      cv.height = ph;
+    }
+    W = w;
+    H = h;
+    return true;
+  }
+
+  /* ----- Desenho ----- */
+  function amostrar(fn, t) {
+    const out = new Array(PASSOS + 1);
+    for (let i = 0; i <= PASSOS; i++) out[i] = fn(i / PASSOS, t) * H;
+    return out;
+  }
+  function trilha(ys) {
+    ctx.beginPath();
+    for (let i = 0; i <= PASSOS; i++) {
+      const x = (i / PASSOS) * W;
+      if (i) ctx.lineTo(x, ys[i]);
+      else ctx.moveTo(x, ys[i]);
+    }
+  }
+  function preencher(topo, fundo, cima, baixo) {
+    ctx.beginPath();
+    for (let i = 0; i <= PASSOS; i++) {
+      const x = (i / PASSOS) * W;
+      if (i) ctx.lineTo(x, topo[i]);
+      else ctx.moveTo(x, topo[i]);
+    }
+    for (let i = PASSOS; i >= 0; i--) ctx.lineTo((i / PASSOS) * W, fundo[i]);
+    ctx.closePath();
+    const g = ctx.createLinearGradient(0, cima, 0, baixo);
+    g.addColorStop(0, rgba(cor, 0.2));
+    g.addColorStop(1, rgba(cor, 0.015));
+    ctx.fillStyle = g;
+    ctx.fill();
+  }
+  function borda(ys, alfa, largura) {
+    const claro = clarear(cor, 0.5);
+    trilha(ys);
+    ctx.lineWidth = largura * 5;
+    ctx.strokeStyle = rgba(cor, alfa * 0.16);
+    ctx.stroke();
+    ctx.lineWidth = largura;
+    ctx.strokeStyle = rgba(claro, alfa);
+    ctx.stroke();
+  }
+
+  function desenhar(t) {
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, W, H);
+    ctx.globalCompositeOperation = "lighter";
+    ctx.lineJoin = "round";
+    ctx.lineCap = "round";
+
+    const a = amostrar(fitaA, t);
+    const b = amostrar(fitaB, t);
+    const bt = amostrar(baixoTopo, t);
+    const bf = amostrar(baixoFim, t);
+    const ct = amostrar(cimaTopo, t);
+
+    // Corpos translúcidos ao fundo
+    preencher(ct, a, H * 0.15, H * 0.7);
+    borda(ct, 0.4, 1.2);
+    preencher(bt, bf, H * 0.4, H);
+    borda(bt, 0.38, 1.2);
+
+    // Fita principal: preenchimento + fios finos + bordas brilhantes
+    preencher(a, b, H * 0.2, H * 0.8);
+    ctx.lineWidth = 0.7;
+    for (let k = 0; k <= FIOS; k++) {
+      const s = k / FIOS;
+      ctx.beginPath();
+      for (let i = 0; i <= PASSOS; i++) {
+        const x = (i / PASSOS) * W;
+        const y = a[i] + (b[i] - a[i]) * s;
+        if (i) ctx.lineTo(x, y);
+        else ctx.moveTo(x, y);
+      }
+      ctx.strokeStyle = rgba(clarear(cor, 0.25), 0.1 + 0.16 * Math.sin(s * Math.PI));
+      ctx.stroke();
+    }
+    borda(a, 0.8, 1.6);
+    borda(b, 0.5, 1.2);
+    ctx.globalCompositeOperation = "source-over";
+  }
+
+  /* ----- Ciclo ----- */
+  const ativo = () =>
+    document.body.dataset.view !== "menu" && document.body.dataset.page === "1" && !document.hidden;
+
+  function quadro(agora) {
+    if (!ativo()) {
+      rodando = false;
+      return;
+    }
+    requestAnimationFrame(quadro);
+    if (agora - ultimo < 33) return; // ~30 quadros por segundo bastam e poupam bateria
+    ultimo = agora;
+    if (quadros++ % 45 === 0) lerCor();
+    desenhar((agora - t0) / 1000);
+  }
+  function iniciar() {
+    if (rodando || !ativo() || !medir()) return;
+    lerCor();
+    if (reduzir) {
+      desenhar(0); // movimento reduzido: um quadro parado
+      return;
+    }
+    rodando = true;
+    requestAnimationFrame(quadro);
+  }
+
+  new MutationObserver(iniciar).observe(document.body, {
+    attributes: true,
+    attributeFilter: ["data-page", "data-view"],
+  });
+  document.addEventListener("visibilitychange", iniciar);
+  if (window.ResizeObserver) {
+    new ResizeObserver(() => {
+      if (!medir()) return;
+      if (!rodando && ativo()) desenhar(reduzir ? 0 : (performance.now() - t0) / 1000);
+    }).observe(cv);
+  }
+  iniciar();
+})();

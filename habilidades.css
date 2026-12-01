@@ -648,7 +648,7 @@ body:not([data-page="2"]) #habilidades .hab-lista {
   position: absolute;
   left: 16px;
   top: var(--hab-safe-top);
-  z-index: 60;
+  z-index: 70; /* acima das abas do meio, para o menu de classes ficar na frente */
 }
 #habilidades .hab-glass {
   background: rgba(20, 20, 28, 0.55);
@@ -677,22 +677,31 @@ body:not([data-page="2"]) #habilidades .hab-lista {
   border-radius: 23px;
   font: inherit;
   font-size: 14px;
-  font-weight: 700;
+  font-weight: 400;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
+/* Botão da classe: só o texto, sem fundo */
+#habilidades .hab-slot-botao.hab-glass,
+#habilidades .hab-slot-botao.hab-glass:hover {
+  background: none;
+  border: 0;
+  box-shadow: none;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
 #habilidades .hab-slot-menu {
   position: absolute;
   left: 0;
-  top: 54px;
+  top: 46px;
   width: 240px;
   max-height: min(60dvh, 360px);
   overflow-y: auto;
-  padding: 6px;
-  background: rgba(10, 10, 10, 0.94);
-  border: 1px solid rgba(255, 255, 255, 0.12);
-  border-radius: 14px;
+  padding: 2px 0 2px 18px; /* alinha o texto da lista com o texto do botão */
+  background: none;
+  border: 0;
+  box-shadow: none;
   opacity: 0;
   transform: translateY(-8px);
   pointer-events: none;
@@ -706,29 +715,42 @@ body:not([data-page="2"]) #habilidades .hab-lista {
   transform: none;
   pointer-events: auto;
 }
+/* Lista só de texto, sem fundo */
 #habilidades .hab-slot-item {
   display: block;
   width: 100%;
-  padding: 11px 12px;
+  padding: 9px 0;
   border: 0;
-  border-radius: 9px;
+  border-radius: 0;
   background: transparent;
-  color: #888;
+  color: rgba(255, 255, 255, 0.6);
   font: inherit;
-  font-size: 13px;
-  font-weight: 500;
+  font-size: 15px;
+  font-weight: 400;
   text-align: left;
   cursor: pointer;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+  text-shadow:
+    0 1px 3px rgba(0, 0, 0, 0.9),
+    0 0 10px rgba(0, 0, 0, 0.8);
 }
 #habilidades .hab-slot-item:hover {
-  color: #ccc;
+  color: #fff;
 }
 #habilidades .hab-slot-item.ativo {
   color: #fff;
-  background: rgba(255, 255, 255, 0.08);
+  background: transparent;
+  font-weight: 500;
+}
+/* Com o menu de classes aberto, as abas do meio ficam quase apagadas */
+#habilidades .hab-abas {
+  transition: opacity 0.25s ease;
+}
+#habilidades .hab-root:has(.hab-slot-menu.aberto) .hab-abas {
+  opacity: 0.2;
+  pointer-events: none;
 }
 
 /* ---------- Botão do menu (canto superior direito) ---------- */

@@ -235,6 +235,7 @@
         <div class="fx">
           <div class="tint"></div>
           <div class="glow"></div>
+          <canvas class="onda" id="ondaCanvas" aria-hidden="true"></canvas>
         </div>
       </div>
       <div class="page-scroll">
@@ -346,17 +347,7 @@
 
         <div class="roll-row">
 
-          <button class="roll-btn" id="rollBtn" type="button" aria-label="Rolar dados">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"
-              stroke-linejoin="round">
-              <rect x="2.5" y="2.5" width="11" height="11" rx="2.5" />
-              <circle cx="5.7" cy="5.7" r="0.9" fill="currentColor" stroke="none" />
-              <circle cx="8" cy="8" r="0.9" fill="currentColor" stroke="none" />
-              <circle cx="10.3" cy="10.3" r="0.9" fill="currentColor" stroke="none" />
-              <path d="M17 9.5l4.5 5-4.5 6.5-4.5-6.5z" />
-              <path d="M12.5 14.5h9" />
-            </svg>
-          </button>
+          <button class="roll-btn" id="rollBtn" type="button" aria-label="Rolar dados"><!-- ícone injetado por script.js (ICONE_ROLAR em assets.js) --></button>
           <button class="clear-btn" id="clearBtn" type="button" aria-label="Limpar dados da mesa" disabled>
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"
               stroke-linejoin="round">
@@ -521,6 +512,23 @@
     </div>
   </div>
 
+  <!-- Dado customizado (Rolagens) -->
+  <div class="modal" id="customModal">
+    <div class="sheet" style="--c: var(--rolagens-primary)">
+      <h2>Dado customizado</h2>
+      <div class="field">
+        <label for="customFacesInput">Valor do dado</label>
+        <div class="stepper">
+          <button type="button" data-cact="-" aria-label="Diminuir valor do dado">−</button>
+          <input type="number" inputmode="numeric" id="customFacesInput" min="2" max="1000" />
+          <button type="button" data-cact="+" aria-label="Aumentar valor do dado">+</button>
+        </div>
+      </div>
+      <div class="custom-lista" id="customList" aria-label="Dados customizados adicionados (tocar para remover)"></div>
+      <button class="close-btn" id="customAdd" type="button">Adicionar</button>
+    </div>
+  </div>
+
   <!-- Popup dos vínculos paranormais -->
   <div class="modal" id="paraModal">
     <div class="sheet">
@@ -558,8 +566,7 @@
     </div>
   </div>
 
-  <script src="icones.js"></script>
-  <script src="imagens.js"></script>
+  <script src="assets.js"></script>
   <script src="script.js"></script>
   <script src="habilidades.js"></script>
 </body>
