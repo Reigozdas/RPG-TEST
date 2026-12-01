@@ -185,6 +185,8 @@
       requestAnimationFrame(quadro);
       // Só anima quando a aba Habilidades está na tela
       if (document.hidden || document.body.dataset.view !== "ficha" || document.body.dataset.page !== "2") return;
+      // Menu de importar/exportar cobre a tela: não desenha partículas por baixo
+      if (menu.classList.contains("aberto")) return;
       const nw = root.clientWidth;
       const nh = root.clientHeight;
       if (!nw || !nh) return;
@@ -856,48 +858,11 @@
   });
 
   /* ----- Som de desbloqueio ----- */
-  let audioCtx = null;
-  function tocarSom() {
-    try {
-      const AC = window.AudioContext || window.webkitAudioContext;
-      if (!AC) return;
-      if (!audioCtx) audioCtx = new AC();
-      const ctx = audioCtx;
-      if (ctx.state === "suspended") ctx.resume();
-      const agora = ctx.currentTime;
-      const master = ctx.createGain();
-      master.gain.setValueAtTime(0.0001, agora);
-      master.gain.exponentialRampToValueAtTime(0.22, agora + 0.025);
-      master.gain.exponentialRampToValueAtTime(0.0001, agora + 0.95);
-      master.connect(ctx.destination);
-
-      [
-        { f: 392.0, i: 0.0, fim: 0.42, tipo: "triangle", g: 0.16 },
-        { f: 523.25, i: 0.04, fim: 0.52, tipo: "sine", g: 0.13 },
-        { f: 659.25, i: 0.12, fim: 0.64, tipo: "sine", g: 0.12 },
-        { f: 783.99, i: 0.2, fim: 0.78, tipo: "sine", g: 0.1 },
-        { f: 1046.5, i: 0.34, fim: 0.95, tipo: "sine", g: 0.08 },
-        { f: 1567.98, i: 0.34, fim: 1.05, tipo: "sine", g: 0.055 },
-      ].forEach((n) => {
-        const osc = ctx.createOscillator();
-        const g = ctx.createGain();
-        const ini = agora + n.i;
-        const fim = agora + n.fim;
-        osc.type = n.tipo;
-        osc.frequency.setValueAtTime(n.f, ini);
-        g.gain.setValueAtTime(0.0001, ini);
-        g.gain.exponentialRampToValueAtTime(n.g, ini + 0.018);
-        g.gain.exponentialRampToValueAtTime(0.0001, fim);
-        osc.connect(g);
-        g.connect(master);
-        osc.start(ini);
-        osc.stop(fim + 0.03);
-      });
-      setTimeout(() => {
-        try { master.disconnect(); } catch (_) {}
-      }, 1200);
-    } catch (_) {}
-  }
+  // Usa o mesmo sistema de sons da ficha (tocarAudio, em script.js): o arquivo fica na pasta sounds/
+  // e o nome dele é definido em SONS.desbloquear.
+  const tocarSom = () => {
+    if (typeof tocarAudio === "function") tocarAudio("desbloquear");
+  };
 
   /* ----- Desbloquear segurando o botão por 1 s ----- */
   // Segurar o botão investe os pontos escolhidos; ao completar o custo, desbloqueia

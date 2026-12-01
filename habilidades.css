@@ -742,6 +742,7 @@
 }
 
 /* ---------- Menu expandido: 2 cards (Importar / Exportar) ---------- */
+/* Desempenho: sem backdrop-filter (o fundo já é praticamente opaco), só clip-path e opacity animam */
 #habilidades .hab-menu {
   --cx: calc(100% - 39px);
   --cy: calc(var(--hab-safe-top) + 23px);
@@ -751,17 +752,15 @@
   display: grid;
   place-items: center;
   padding: 24px;
-  background: rgba(8, 6, 16, 0.93);
-  backdrop-filter: blur(14px);
-  -webkit-backdrop-filter: blur(14px);
+  background: rgb(8, 6, 16);
   clip-path: circle(0px at var(--cx) var(--cy));
   opacity: 0;
   visibility: hidden;
   pointer-events: none;
   transition:
-    clip-path 0.5s cubic-bezier(0.2, 0.8, 0.2, 1),
-    opacity 0.3s ease,
-    visibility 0s linear 0.5s;
+    clip-path 0.45s cubic-bezier(0.2, 0.8, 0.2, 1),
+    opacity 0.25s ease,
+    visibility 0s linear 0.45s;
 }
 #habilidades .hab-menu.aberto {
   clip-path: circle(150% at var(--cx) var(--cy));
@@ -769,9 +768,17 @@
   visibility: visible;
   pointer-events: auto;
   transition:
-    clip-path 0.5s cubic-bezier(0.2, 0.8, 0.2, 1),
+    clip-path 0.45s cubic-bezier(0.2, 0.8, 0.2, 1),
     opacity 0.2s ease,
     visibility 0s;
+}
+/* Com o menu aberto, o que está por baixo não precisa de blur nem de animação */
+#habilidades .hab-root:has(.hab-menu.aberto)::after {
+  animation-play-state: paused;
+}
+#habilidades .hab-root:has(.hab-menu.aberto) .hab-glass {
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
 }
 #habilidades .hab-cards {
   display: grid;
@@ -779,46 +786,54 @@
   gap: 16px;
   width: min(560px, 100%);
 }
+/* Mesmo estilo dos cards de ficha: caixa vibrante, ícone sem contorno, texto abaixo do ícone */
 #habilidades .hab-card {
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 12px;
+  gap: 10px;
   min-width: 0;
   aspect-ratio: 1 / 1.1;
   max-height: 280px;
   padding: 18px 12px;
+  border: 0;
   border-radius: 26px;
-  background: rgba(255, 255, 255, 0.05);
-  border: 1px solid rgba(255, 255, 255, 0.14);
-  color: #f1f1f6;
+  background: linear-gradient(
+    160deg,
+    color-mix(in srgb, var(--c) 82%, #fff),
+    var(--c) 45%,
+    color-mix(in srgb, var(--c) 82%, #000)
+  );
+  box-shadow: 0 12px 28px -12px var(--c);
+  color: var(--on, #fff);
   font: inherit;
   text-align: center;
   cursor: pointer;
   transform: translateY(14px) scale(0.96);
   opacity: 0;
+  will-change: transform, opacity;
   transition:
-    transform 0.45s cubic-bezier(0.2, 0.8, 0.2, 1),
-    opacity 0.35s ease,
-    border-color 0.2s,
-    box-shadow 0.25s;
+    transform 0.4s cubic-bezier(0.2, 0.8, 0.2, 1),
+    opacity 0.3s ease;
+}
+#habilidades #habImportar {
+  --on: #06222f; /* azul claro: texto escuro para dar contraste */
 }
 #habilidades .hab-menu.aberto .hab-card {
   transform: none;
   opacity: 1;
 }
 #habilidades .hab-menu.aberto .hab-card:nth-child(1) {
-  transition-delay: 0.12s, 0.12s, 0s, 0s;
+  transition-delay: 0.1s, 0.1s;
 }
 #habilidades .hab-menu.aberto .hab-card:nth-child(2) {
-  transition-delay: 0.2s, 0.2s, 0s, 0s;
+  transition-delay: 0.17s, 0.17s;
 }
 #habilidades .hab-card:hover,
 #habilidades .hab-card:focus-visible {
   outline: none;
-  border-color: var(--c);
-  box-shadow: 0 0 34px -10px var(--c);
+  filter: brightness(1.07) saturate(1.08);
 }
 #habilidades .hab-menu.aberto .hab-card:active {
   transform: scale(0.97);
@@ -829,22 +844,21 @@
   cursor: default;
 }
 #habilidades .hab-card[aria-disabled="true"]:hover {
-  border-color: rgba(255, 255, 255, 0.14);
-  box-shadow: none;
+  filter: none;
 }
 #habilidades .hab-card-ico {
-  width: 64px;
-  height: 64px;
   display: grid;
   place-items: center;
-  border-radius: 20px;
-  color: var(--c);
-  background: color-mix(in srgb, var(--c) 16%, transparent);
-  border: 1px solid color-mix(in srgb, var(--c) 40%, transparent);
+  width: auto;
+  height: auto;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  color: inherit;
 }
 #habilidades .hab-card-ico svg {
-  width: 30px;
-  height: 30px;
+  width: 52px;
+  height: 52px;
   fill: none;
   stroke: currentColor;
   stroke-width: 2;
@@ -853,11 +867,13 @@
 }
 #habilidades .hab-card strong {
   font-size: 18px;
+  font-weight: 800;
 }
 #habilidades .hab-card small {
   font-size: 12px;
   line-height: 1.35;
-  color: #8a8a9a;
+  color: inherit;
+  opacity: 0.8;
 }
 
 /* ---------- Abas: Árvore / Desbloqueadas ---------- */

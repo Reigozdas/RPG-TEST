@@ -30,6 +30,8 @@ const ESTADO_PADRAO = () => ({
     extra1: null, extra2: null, extra3: null, extra4: null,
   },
   habilidades: null, // árvore importada na aba Habilidades (ver habilidades.js)
+  tema: null, // cor de destaque escolhida (#rrggbb) ou null = cores padrão de cada página
+  tema2: null, // cor de apoio (a parte escura do tema, #rrggbb); null = derivada do destaque
 });
 
 // Objeto único da ficha aberta. Ao trocar de ficha ele é esvaziado e
@@ -43,6 +45,8 @@ function normalizarEstado(st) {
   const pad = ESTADO_PADRAO();
   delete st.pe; // barra antiga de PE (agora é Sanidade)
   if (typeof st.nome !== "string") st.nome = "";
+  st.tema = typeof st.tema === "string" && /^#[0-9a-f]{6}$/i.test(st.tema) ? st.tema.toLowerCase() : null;
+  st.tema2 = st.tema && typeof st.tema2 === "string" && /^#[0-9a-f]{6}$/i.test(st.tema2) ? st.tema2.toLowerCase() : null;
   if (typeof st.imagem !== "string" || (st.imagem && !/^data:image\//.test(st.imagem)))
     st.imagem = "";
 
@@ -485,13 +489,14 @@ const SONS = {
   equipar: "equipar.mp3", // ao equipar um item
   coracao: "coracao.mp3", // ao adicionar corações num vínculo social
   vincular: "vincular.mp3", // ao vincular a um ponto paranormal
+  desvincular: "desvincular.mp3", // ao desfazer um vínculo paranormal
+  desequipar: "desequipar.mp3", // ao desequipar um item
   perdeCoracao: "perde-coracao.mp3", // ao diminuir corações num vínculo social
   dadoMaximo: "dado-maximo.mp3", // quando algum dado tira o valor máximo (toca no lugar do resultadoDado)
   dadoMinimo: "dado-minimo.mp3", // quando algum dado tira 1 (toca no lugar do resultadoDado)
   tremor: "tremor.mp3", // ao entrar no estado Tremor
   obsessao: "obsessao.mp3", // ao entrar no estado Obsessão
-  perdeVida: "perde-vida.mp3", // ao perder PV
-  ganhaAtributo: "ganha-atributo.mp3", // ao aumentar um atributo ou ponto oculto
+  desbloquear: "desbloquear.mp3", // ao desbloquear uma habilidade na aba Habilidades
 };
 
 const audiosCache = {};
@@ -687,6 +692,203 @@ nameInput.value = state.nome;
 nameInput.addEventListener("input", () => {
   state.nome = nameInput.value;
   save();
+});
+
+/* ----- Tema: cor de destaque de todas as páginas ----- */
+const TEMA_PAGINAS = ["perfil", "status", "inventario", "rolagens", "habilidades"];
+// [destaque, apoio]: o apoio é o tom de apoio (fundos, brilho do topo, filtro da imagem)
+const TEMAS = [
+  ["#8b5cf6", "#2a1f4d"], ["#a78bfa", "#2b2150"], ["#c084fc", "#3a1c52"], ["#e879f9", "#4a1659"],
+  ["#f472b6", "#4a1535"], ["#ff5c7a", "#3a0d1a"], ["#ff2d3d", "#450a0f"], ["#fb7185", "#4c1224"],
+  ["#ff8a3d", "#47200a"], ["#f5b942", "#36250a"], ["#facc15", "#3d3205"], ["#a3e635", "#26380a"],
+  ["#4ade80", "#0f3a21"], ["#2dd4a7", "#0b2a22"], ["#1ed9b5", "#0b3a34"], ["#22d3ee", "#093a45"],
+  ["#4cc2ff", "#0c2f4a"], ["#60a5fa", "#14284f"], ["#818cf8", "#1c1f55"], ["#d6d3d1", "#2a2826"],
+];
+// Combinações alternativas: apoio de outro matiz, apoio claro e duplas de alto contraste
+const TEMAS_ALT = [
+  ["#ff5c7a", "#1b2a63"], ["#f5b942", "#5a1236"], ["#22d3ee", "#43175e"], ["#a3e635", "#0e3b4d"],
+  ["#ff8a3d", "#1d2060"], ["#e879f9", "#0c3b36"], ["#8b5cf6", "#4a1020"], ["#4ade80", "#3a1a5a"],
+  ["#8b5cf6", "#d9ceff"], ["#ff5c7a", "#ffc6d1"], ["#2dd4a7", "#c4f6e8"], ["#f5b942", "#ffeab8"],
+  ["#4cc2ff", "#d2efff"], ["#ff2d3d", "#ffd0d3"], ["#ff2d3d", "#111111"], ["#facc15", "#111111"],
+  ["#e5e7eb", "#52525b"],
+];
+const TEMA_SEC = Object.fromEntries(TEMAS);
+
+const hexOk = (v) => typeof v === "string" && /^#[0-9a-f]{6}$/i.test(v);
+const rgbDe = (hex) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
+const hexDe = (rgb) =>
+  "#" + rgb.map((v) => Math.max(0, Math.min(255, Math.round(v))).toString(16).padStart(2, "0")).join("");
+const luzDe = (hex) => {
+  const [r, g, b] = rgbDe(hex).map((v) => v / 255);
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+};
+// Apoio padrão de uma cor de destaque: o da lista ou o próprio destaque bem escurecido
+const apoioPadrao = (cor) => TEMA_SEC[cor] || hexDe(rgbDe(cor).map((v) => v * 0.28));
+
+// Cor nula = volta às cores padrão de cada página (definidas no style.css)
+function aplicarTema(cor, apoio) {
+  const st = document.documentElement.style;
+  const sec = cor ? (hexOk(apoio) ? apoio.toLowerCase() : apoioPadrao(cor)) : null;
+  TEMA_PAGINAS.forEach((p) => {
+    if (cor) {
+      st.setProperty("--" + p + "-primary", cor);
+      st.setProperty("--" + p + "-secondary", sec);
+    } else {
+      st.removeProperty("--" + p + "-primary");
+      st.removeProperty("--" + p + "-secondary");
+    }
+  });
+  // Apoio claro: o fundo e o brilho do topo entram mais fracos para a interface continuar escura
+  const claro = !!sec && luzDe(sec) > 0.3;
+  if (cor) st.setProperty("--tint-op", claro ? "0.4" : "0.7");
+  else st.removeProperty("--tint-op");
+  for (let i = 0; i < 5; i++) {
+    if (cor) st.setProperty("--bg-" + i, "color-mix(in srgb, " + sec + " " + (claro ? 14 : 32) + "%, #000)");
+    else st.removeProperty("--bg-" + i);
+  }
+}
+
+/* ----- Presets salvos pelo usuário (valem para todas as fichas) ----- */
+const CHAVE_PRESETS = "ficha-rpg-temas-salvos";
+let presets = (() => {
+  try {
+    const l = JSON.parse(localStorage.getItem(CHAVE_PRESETS));
+    return Array.isArray(l) ? l.filter((x) => x && hexOk(x.p) && hexOk(x.s)).slice(0, 40) : [];
+  } catch (e) {
+    return [];
+  }
+})();
+function gravarPresets() {
+  try {
+    localStorage.setItem(CHAVE_PRESETS, JSON.stringify(presets));
+  } catch (e) {
+    aviso("Não foi possível guardar os presets neste navegador.");
+  }
+}
+
+const themeBtn = document.getElementById("themeBtn");
+const themeModal = document.getElementById("themeModal");
+const themeGrid = document.getElementById("themeGrid");
+const themeGridAlt = document.getElementById("themeGridAlt");
+const themeGridSalvos = document.getElementById("themeGridSalvos");
+const themeCustom = document.getElementById("themeCustom");
+const themeCustom2 = document.getElementById("themeCustom2");
+let apoioManual = false; // true quando o apoio difere do padrão do destaque: então não acompanha mais o destaque
+
+function escolherTema(cor, apoio, sincronizar = true) {
+  state.tema = cor;
+  state.tema2 = cor ? (apoio || apoioPadrao(cor)) : null;
+  aplicarTema(state.tema, state.tema2);
+  save();
+  renderTemaOpcoes(sincronizar);
+}
+
+// Bolinha dividida na diagonal (destaque / apoio)
+function criarSwatch(cor, apoio, ativo, titulo, aoClicar) {
+  const b = document.createElement("button");
+  b.type = "button";
+  b.className = "theme-swatch" + (ativo ? " active" : "");
+  b.style.setProperty("--sw", cor);
+  b.style.setProperty("--sw2", apoio);
+  b.title = titulo;
+  b.setAttribute("aria-label", titulo);
+  b.addEventListener("click", aoClicar);
+  return b;
+}
+function slotTema(filho, aoExcluir) {
+  const w = document.createElement("div");
+  w.className = "theme-slot";
+  w.appendChild(filho);
+  if (aoExcluir) {
+    const x = document.createElement("button");
+    x.type = "button";
+    x.className = "theme-del";
+    x.title = "Excluir preset";
+    x.setAttribute("aria-label", "Excluir preset");
+    x.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" aria-hidden="true"><path d="M7 7l10 10M17 7 7 17"/></svg>';
+    x.addEventListener("click", aoExcluir);
+    w.appendChild(x);
+  }
+  return w;
+}
+
+function renderTemaOpcoes(sincronizar = true) {
+  const apoioAtual = state.tema ? state.tema2 || apoioPadrao(state.tema) : null;
+  const ehAtivo = (p, s) => state.tema === p && apoioAtual === s;
+
+  themeGrid.innerHTML = "";
+  themeGridAlt.innerHTML = "";
+  themeGridSalvos.innerHTML = "";
+
+  const padrao = document.createElement("button");
+  padrao.type = "button";
+  padrao.className = "theme-swatch padrao" + (state.tema ? "" : " active");
+  padrao.title = "Padrão";
+  padrao.setAttribute("aria-label", "Cores padrão");
+  padrao.addEventListener("click", () => escolherTema(null));
+  themeGrid.appendChild(slotTema(padrao));
+
+  TEMAS.forEach(([p, s]) =>
+    themeGrid.appendChild(slotTema(criarSwatch(p, s, ehAtivo(p, s), "Cor " + p, () => escolherTema(p, s)))),
+  );
+  TEMAS_ALT.forEach(([p, s]) =>
+    themeGridAlt.appendChild(slotTema(criarSwatch(p, s, ehAtivo(p, s), p + " + " + s, () => escolherTema(p, s)))),
+  );
+  presets.forEach((pr) =>
+    themeGridSalvos.appendChild(
+      slotTema(
+        criarSwatch(pr.p, pr.s, ehAtivo(pr.p, pr.s), "Preset " + pr.p + " + " + pr.s, () => escolherTema(pr.p, pr.s)),
+        () => {
+          presets = presets.filter((x) => x !== pr);
+          gravarPresets();
+          renderTemaOpcoes(false);
+        },
+      ),
+    ),
+  );
+  const novo = document.createElement("button");
+  novo.type = "button";
+  novo.className = "theme-swatch novo";
+  novo.title = "Salvar o tema atual como preset";
+  novo.setAttribute("aria-label", "Salvar o tema atual como preset");
+  novo.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>';
+  novo.addEventListener("click", salvarPreset);
+  themeGridSalvos.appendChild(slotTema(novo));
+
+  if (sincronizar) {
+    themeCustom.value = state.tema || "#8b5cf6";
+    themeCustom2.value = apoioAtual || apoioPadrao(themeCustom.value);
+    apoioManual = !!state.tema && apoioAtual !== apoioPadrao(state.tema);
+  }
+}
+
+function salvarPreset() {
+  if (!state.tema) return aviso("Escolha ou crie uma cor antes de salvar o preset.");
+  const p = state.tema;
+  const s = state.tema2 || apoioPadrao(p);
+  if (presets.some((x) => x.p === p && x.s === s)) return aviso("Esse preset já está salvo.");
+  presets.push({ p, s });
+  gravarPresets();
+  renderTemaOpcoes(false);
+  aviso("Preset salvo.");
+}
+
+themeBtn.addEventListener("click", () => {
+  renderTemaOpcoes();
+  themeModal.classList.add("open");
+});
+// Cor personalizada: destaque e apoio. Enquanto o apoio não for mexido, ele acompanha o destaque.
+themeCustom.addEventListener("input", () => {
+  const cor = themeCustom.value.toLowerCase();
+  if (!apoioManual) themeCustom2.value = apoioPadrao(cor);
+  escolherTema(cor, themeCustom2.value.toLowerCase(), false);
+});
+themeCustom2.addEventListener("input", () => {
+  apoioManual = true;
+  escolherTema(themeCustom.value.toLowerCase(), themeCustom2.value.toLowerCase(), false);
+});
+themeModal.addEventListener("click", (e) => {
+  if (e.target === themeModal) themeModal.classList.remove("open");
 });
 
 /* ========================================================================
@@ -909,7 +1111,6 @@ const curInput = document.getElementById("curInput");
 const maxInput = document.getElementById("maxInput");
 let editing = null;
 let editingPericia = null;
-let valorAntes = 0; // valor atual do que está sendo editado, para detectar ganho/perda
 
 const diceFields = document.getElementById("diceFields");
 const dicePicker = document.getElementById("dicePicker");
@@ -935,11 +1136,6 @@ function syncModal() {
   document.querySelector("#maxField label").textContent = extra
     ? "Valor máximo (base) · +" + extra + " do Vigor"
     : "Valor máximo";
-  // Sons: perder PV; ganhar atributo / ponto oculto
-  if (editing === "pv" && b.cur < valorAntes) tocarAudio("perdeVida");
-  else if (editing !== "pv" && editing !== "san" && b.cur > valorAntes)
-    tocarAudio("ganhaAtributo");
-  valorAntes = b.cur;
   renderBars();
   renderAttrs();
   const barEl = document.querySelector('.bar[data-bar="' + editing + '"]');
@@ -962,7 +1158,6 @@ function openModal(key) {
     isBar ? "var(--bar-" + key + ")" : "var(" + ITEMS[key].cssVar + ")",
   );
   editingPericia = null;
-  valorAntes = state[key].cur; // abrir o popup não conta como ganho/perda
   document.getElementById("curField").style.display = "";
   document.getElementById("diceFields").style.display = "none";
   document.getElementById("maxField").style.display = isBar ? "" : "none";
@@ -1091,7 +1286,6 @@ bonusInput.addEventListener("change", () =>
 );
 
 /* ----- Fechar o popup ----- */
-document.getElementById("closeBtn").addEventListener("click", closeModal);
 modal.addEventListener("click", (e) => {
   if (e.target === modal) closeModal();
 });
@@ -1166,7 +1360,7 @@ function closePara() {
 }
 
 paraBind.addEventListener("click", () => {
-  if (!state.paranormal[paraOpen]) tocarAudio("vincular"); // só ao vincular, não ao desvincular
+  tocarAudio(state.paranormal[paraOpen] ? "desvincular" : "vincular");
   state.paranormal[paraOpen] = !state.paranormal[paraOpen];
   save();
   renderParanormal();
@@ -1332,7 +1526,6 @@ function fecharSocial() {
   socialModal.classList.remove("open");
   socialOpen = null;
 }
-document.getElementById("socialDone").addEventListener("click", fecharSocial);
 socialModal.addEventListener("click", (e) => {
   if (e.target === socialModal) fecharSocial();
 });
@@ -1419,8 +1612,8 @@ socialFile.addEventListener("change", async () => {
 
 (function () {
   /* ----- Configuração e elementos da página ----- */
-  const FACES = [4, 6, 8, 10, 12, 20]; // dados da bandeja (o 7º é o bônus)
-  const TODAS = [4, 6, 8, 10, 12, 20, 100]; // inclui o d100 das perícias
+  const FACES = [4, 6, 8, 10, 12, 20, 100]; // dados da bandeja (o último botão é o bônus)
+  const TODAS = [4, 6, 8, 10, 12, 20, 100]; // ordem do resumo (ex.: "2d6 + 1d100")
   const MAX_POR_DADO = 20;
   const fila = {};
   FACES.forEach((f) => (fila[f] = 0));
@@ -1925,7 +2118,6 @@ socialFile.addEventListener("change", async () => {
   const pickTitle = document.getElementById("pickTitle");
   const pickList = document.getElementById("pickList");
   const fecharPick = () => pickModal.classList.remove("open");
-  document.getElementById("pickClose").addEventListener("click", fecharPick);
   pickModal.addEventListener("click", (e) => {
     if (e.target === pickModal) fecharPick();
   });
@@ -1953,17 +2145,12 @@ socialFile.addEventListener("change", async () => {
   attrBtn.addEventListener("click", () => {
     pickTitle.textContent = "Escolher atributo";
     pickList.innerHTML = "";
-    item("var(--muted)", "Nenhum", "", null, () => {
-      attrSel = null;
-      fecharPick();
-      atualizarCentro();
-    }, !attrSel);
     Object.keys(ITEMS).forEach((k) => {
       const v = document.createElement("span");
       v.className = "pick-val";
       v.textContent = state[k].cur;
       item("var(" + ITEMS[k].cssVar + ")", ITEMS[k].name, ITEMS[k].abbr, v, () => {
-        attrSel = k;
+        attrSel = attrSel === k ? null : k; // tocar no já escolhido desmarca
         fecharPick();
         atualizarCentro();
       }, attrSel === k);
@@ -1975,11 +2162,6 @@ socialFile.addEventListener("change", async () => {
     if (rolando) return;
     pickTitle.textContent = "Escolher perícia";
     pickList.innerHTML = "";
-    item("var(--muted)", "Nenhuma", "", null, () => {
-      periciaSel = null;
-      fecharPick();
-      atualizarCentro();
-    }, !periciaSel);
     PERICIAS.forEach((p) => {
       const it = ITEMS[p.attr] || { abbr: "?", cssVar: "--muted" };
       const c = periciaCfg(p);
@@ -1987,7 +2169,7 @@ socialFile.addEventListener("change", async () => {
       r.className = "roll";
       r.innerHTML = rollHTML(c, false);
       item("var(" + it.cssVar + ")", p.nome, it.abbr, r, () => {
-        periciaSel = p;
+        periciaSel = periciaSel && periciaSel.id === p.id ? null : p; // tocar na já escolhida desmarca
         fecharPick();
         atualizarCentro();
       }, periciaSel && periciaSel.id === p.id);
@@ -2013,7 +2195,6 @@ socialFile.addEventListener("change", async () => {
     bonusInput.value = bonus;
   });
   const fecharBonus = () => bonusModal.classList.remove("open");
-  document.getElementById("bonusDone").addEventListener("click", fecharBonus);
   bonusModal.addEventListener("click", (e) => {
     if (e.target === bonusModal) fecharBonus();
   });
@@ -2178,7 +2359,6 @@ socialFile.addEventListener("change", async () => {
   const title = document.getElementById("corpoTitle");
   const opts = document.getElementById("corpoOpts");
   const fechar = () => modal.classList.remove("open");
-  document.getElementById("corpoClose").addEventListener("click", fechar);
   modal.addEventListener("click", (e) => {
     if (e.target === modal) fechar();
   });
@@ -2367,7 +2547,6 @@ socialFile.addEventListener("change", async () => {
       b.innerHTML = "";
       if (!item) {
         b.insertAdjacentHTML("beforeend", ICONE_MAIS);
-        b.appendChild(el("span", "slot-vazio", ehExtra(p.id) ? "Extra" : "Item"));
         return;
       }
       if (item.image) {
@@ -2554,13 +2733,13 @@ socialFile.addEventListener("change", async () => {
       lista.appendChild(b);
     });
     itemBody.appendChild(lista);
-    itemBody.appendChild(botao("close-btn neutral", "Fechar", fecharItens));
   }
 
   // Toque: equipa neste membro; toque de novo no equipado: desequipa
   function alternarEquipado(id, lista) {
     if (state.slots[parteAtual] === id) {
       state.slots[parteAtual] = null;
+      tocarAudio("desequipar");
     } else {
       TODOS.forEach((p) => {
         if (state.slots[p.id] === id) state.slots[p.id] = null;
@@ -2782,7 +2961,6 @@ socialFile.addEventListener("change", async () => {
     }
     if (it.type === "espolio") itemBody.appendChild(campo("Quantidade", "quantity"));
 
-    itemBody.appendChild(botao("close-btn", "Pronto", fecharItens));
     const linha = el("div", "confirm-row");
     const equipadoAqui = parteAtual && state.slots[parteAtual] === id;
     if (parteAtual) linha.appendChild(botao("close-btn neutral", "Voltar", mostrarLista));
@@ -2790,27 +2968,30 @@ socialFile.addEventListener("change", async () => {
       linha.appendChild(
         botao("close-btn neutral", ehExtra(parteAtual) ? "Desequipar" : "Remover do membro", () => {
           state.slots[parteAtual] = null;
+          tocarAudio("desequipar");
           save();
           renderSlots();
           fecharItens();
         }),
       );
     } else {
-      linha.appendChild(
-        botao("close-btn neutral", "Excluir do inventário", () => {
-          fecharItens();
-          pedirConfirmacao("Excluir " + it.name + " do inventário?", () => {
-            state.inventario = state.inventario.filter((x) => x.id !== it.id);
-            TODOS.forEach((p) => {
-              if (state.slots[p.id] === it.id) state.slots[p.id] = null;
-            });
-            save();
-            renderSlots();
+      // Excluir item: botão circular com lixeira no canto superior direito do popup
+      const lixo = botao("icon-del", "", () => {
+        fecharItens();
+        pedirConfirmacao("Excluir " + it.name + " do inventário?", () => {
+          state.inventario = state.inventario.filter((x) => x.id !== it.id);
+          TODOS.forEach((p) => {
+            if (state.slots[p.id] === it.id) state.slots[p.id] = null;
           });
-        }),
-      );
+          save();
+          renderSlots();
+        });
+      });
+      lixo.title = "Excluir do inventário";
+      lixo.setAttribute("aria-label", "Excluir do inventário");
+      itemBody.appendChild(lixo);
     }
-    itemBody.appendChild(linha);
+    if (linha.childNodes.length) itemBody.appendChild(linha);
   }
 
   /* ----- Inventário: importação de itens (.json) ----- */
@@ -3064,6 +3245,17 @@ function renderMenu() {
   lib.fichas.forEach((m) => {
     const nome = (m.nome || "").trim();
     const card = mk("div", "ficha-card");
+    // O card assume a cor tema escolhida nessa ficha (sem tema = cor padrão do menu)
+    const dados = lerFicha(m);
+    const cor = dados && typeof dados.tema === "string" && /^#[0-9a-f]{6}$/i.test(dados.tema) ? dados.tema : null;
+    if (cor) {
+      card.style.setProperty("--primary", cor);
+      // texto escuro em cores claras (amarelo, cinza...) e branco nas demais
+      const [r, g, b] = [1, 3, 5].map((i) => parseInt(cor.slice(i, i + 2), 16) / 255);
+      const claro = 0.2126 * r + 0.7152 * g + 0.0722 * b > 0.55;
+      card.style.setProperty("--on", claro ? "#14110a" : "#fff");
+      card.style.setProperty("--shade", claro ? "color-mix(in srgb, " + cor + " 70%, #fff)" : "color-mix(in srgb, " + cor + " 55%, #000)");
+    }
     const abrir = mk("button", "ficha-abrir");
     abrir.type = "button";
     abrir.setAttribute("aria-label", "Abrir ficha " + (nome || "sem nome"));
@@ -3118,6 +3310,7 @@ function voltarMenu() {
   gravar();
   if (window.resetRolagens) window.resetRolagens();
   document.body.dataset.view = "menu";
+  aplicarTema(null); // o menu de fichas usa as cores padrão
   renderMenu();
 }
 document.getElementById("navMenu").addEventListener("click", voltarMenu);
@@ -3240,6 +3433,7 @@ fichaFile.addEventListener("change", async () => {
 
 function renderTudo() {
   sanAnt = null; // ficha recém-aberta: o estado da Sanidade não dispara som
+  aplicarTema(state.tema, state.tema2);
   nameInput.value = state.nome;
   renderImage();
   renderBars();

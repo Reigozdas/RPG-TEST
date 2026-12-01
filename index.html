@@ -70,8 +70,18 @@
           </button>
           <input type="file" id="avatarFile" accept="image/*" hidden />
           <div class="profile-info">
-            <input class="char-name" id="charName" type="text" placeholder="Nome do personagem" maxlength="40"
-              autocomplete="off" />
+            <div class="name-row">
+              <input class="char-name" id="charName" type="text" placeholder="Nome do personagem" maxlength="40"
+                autocomplete="off" />
+              <button class="theme-btn" id="themeBtn" type="button" aria-label="Opções da ficha" title="Opções">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"
+                  stroke-linejoin="round" aria-hidden="true">
+                  <path d="M4 7h9M17 7h3M4 17h3M11 17h9" />
+                  <circle cx="15" cy="7" r="2" />
+                  <circle cx="9" cy="17" r="2" />
+                </svg>
+              </button>
+            </div>
             <div class="bars">
               <button class="bar" data-bar="pv" type="button">
                 <div class="bar-head">
@@ -236,7 +246,6 @@
           <div class="corpo">
             <div class="corpo-fig" id="corpoFig"></div>
             <div class="extras">
-              <div class="extras-titulo">Extras</div>
               <div class="extras-grid" id="extraSlots"></div>
             </div>
           </div>
@@ -427,7 +436,7 @@
           </div>
         </div>
         <div class="field">
-          <label>Dado <small>· toque de novo no escolhido para tirar</small></label>
+          <label>Dado</label>
           <div class="dice-picker" id="dicePicker"></div>
         </div>
         <div class="field">
@@ -443,23 +452,20 @@
           </div>
         </div>
       </div>
-      <button class="close-btn" id="closeBtn" type="button">Pronto</button>
     </div>
   </div>
 
   <!-- Popup do vínculo social (desktop) -->
   <div class="modal" id="socialModal">
     <div class="sheet">
+      <button class="icon-del" id="socialRemove" type="button" aria-label="Remover vínculo"
+        title="Remover vínculo"></button>
       <div class="para-hero">
         <div class="social-big" id="socialBig"></div>
         <h2 id="socialTitle"></h2>
         <span class="para-point" id="socialStage"></span>
       </div>
       <div class="hearts-big" id="socialHearts"></div>
-      <div class="confirm-row">
-        <button class="close-btn neutral" id="socialRemove" type="button">Remover</button>
-        <button class="close-btn" id="socialDone" type="button">Pronto</button>
-      </div>
     </div>
   </div>
 
@@ -481,7 +487,6 @@
     <div class="sheet" id="pickSheet" style="--c: var(--rolagens-primary)">
       <h2 id="pickTitle"></h2>
       <div class="pick-list" id="pickList"></div>
-      <button class="close-btn neutral" id="pickClose" type="button">Fechar</button>
     </div>
   </div>
 
@@ -490,7 +495,6 @@
     <div class="sheet" style="--c: var(--status-primary)">
       <h2 id="corpoTitle"></h2>
       <div class="pick-list" id="corpoOpts"></div>
-      <button class="close-btn neutral" id="corpoClose" type="button">Fechar</button>
     </div>
   </div>
 
@@ -514,7 +518,6 @@
           <button type="button" data-bact="+" aria-label="Aumentar bônus">+</button>
         </div>
       </div>
-      <button class="close-btn" id="bonusDone" type="button">Pronto</button>
     </div>
   </div>
 
@@ -528,6 +531,30 @@
       </div>
       <p class="para-desc" id="paraDesc" style="margin-top: 16px"></p>
       <button class="close-btn" id="paraBind" type="button">Vincular</button>
+    </div>
+  </div>
+
+  <!-- Opções da ficha: cor do tema -->
+  <div class="modal" id="themeModal">
+    <div class="sheet" style="--c: var(--perfil-primary)">
+      <h2>Cor do tema</h2>
+      <div class="theme-label">Temas</div>
+      <div class="theme-grid" id="themeGrid"></div>
+      <div class="theme-label">Alternativos</div>
+      <div class="theme-grid" id="themeGridAlt"></div>
+      <div class="theme-label">Meus presets</div>
+      <div class="theme-grid" id="themeGridSalvos"></div>
+      <div class="theme-label">Personalizado</div>
+      <div class="theme-custom-row">
+        <label class="theme-custom">
+          <span>Destaque</span>
+          <input type="color" id="themeCustom" value="#8b5cf6" />
+        </label>
+        <label class="theme-custom">
+          <span>Apoio (escura)</span>
+          <input type="color" id="themeCustom2" value="#2a1f4d" />
+        </label>
+      </div>
     </div>
   </div>
 
