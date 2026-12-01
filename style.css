@@ -784,7 +784,7 @@
 
       /* Popup das perícias: quantidade, dado e bônus */
       .dice-preview {
-        justify-content: flex-start;
+        justify-content: center;
         gap: 6px;
         min-height: 44px;
         font-size: 28px;
@@ -881,41 +881,143 @@
       }
       .field label {
         display: block;
-        font-size: 12px;
+        font-size: 15px;
+        font-weight: 700;
         color: var(--muted);
         margin-bottom: 8px;
+        text-align: center;
       }
+      /* Popup das barras: Valor atual e Valor máximo lado a lado, divididos ao meio */
+      #sheet {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        column-gap: 16px;
+        align-items: start;
+      }
+      #sheet > h2,
+      #sheet > #diceFields {
+        grid-column: 1 / -1;
+      }
+      /* Perícias: quantidade de dados e bônus lado a lado; o seletor de dado fica embaixo */
+      #diceFields {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        column-gap: 16px;
+        align-items: start;
+      }
+      #diceFields > .dice-preview {
+        grid-column: 1 / -1;
+      }
+      #diceFields > #qtdField {
+        grid-column: 1;
+        grid-row: 2;
+      }
+      #diceFields > .field:nth-child(4) {
+        grid-column: 2;
+        grid-row: 2;
+      }
+      /* sem dado escolhido, o bônus ocupa a linha toda (centralizado) */
+      #diceFields.sem-dado > .field:nth-child(4) {
+        grid-column: 1 / -1;
+      }
+      #diceFields > .field:nth-child(3) {
+        grid-column: 1 / -1;
+        grid-row: 3;
+      }
+      /* sem o campo máximo (ex.: perícias), o valor atual ocupa a largura toda */
+      #sheet:has(#maxField[style*="none"]) #curField {
+        grid-column: 1 / -1;
+      }
+      /* Campos de valor: seta para cima, valor e seta para baixo (sem fundo nos botões) */
       .stepper {
         display: flex;
+        flex-direction: column;
         align-items: center;
-        gap: 10px;
+        gap: 2px;
+        width: fit-content;
+        margin: 0 auto;
+        position: relative;
+      }
+      /* Bônus (ex.: +2 do Vigor) ao lado da caixa do valor */
+      .stepper-bonus {
+        position: absolute;
+        left: calc(100% + 8px);
+        top: 70px; /* 36px do botão + 2px de gap + metade da caixa (32px) */
+        transform: translateY(-50%);
+        font-size: 20px;
+        font-weight: 800;
+        color: var(--attr-vigor);
+        white-space: nowrap;
+      }
+      .stepper-bonus[hidden] {
+        display: none;
       }
       .stepper button {
-        width: 52px;
-        height: 52px;
-        border-radius: 16px;
-        border: 1px solid var(--border);
-        background: var(--card);
+        position: relative;
+        width: 64px;
+        height: 36px;
+        padding: 0;
+        border: 0;
+        background: none;
         color: var(--text);
-        font-size: 24px;
+        font-size: 0; /* esconde o − / + (o texto continua no HTML para o som e a acessibilidade) */
         cursor: pointer;
+        -webkit-tap-highlight-color: transparent;
+      }
+      .stepper button::after {
+        content: "";
+        position: absolute;
+        left: 50%;
+        top: 50%;
+        width: 12px;
+        height: 12px;
+        border-right: 3px solid currentColor;
+        border-bottom: 3px solid currentColor;
+        border-radius: 1px;
+        transition: color 0.15s, transform 0.1s;
+      }
+      /* o primeiro botão (−) fica embaixo, o último (+) fica em cima */
+      .stepper button:first-of-type {
+        order: 1;
+      }
+      .stepper button:last-of-type {
+        order: -1;
+      }
+      .stepper button:first-of-type::after {
+        transform: translate(-50%, -70%) rotate(45deg); /* seta para baixo */
+      }
+      .stepper button:last-of-type::after {
+        transform: translate(-50%, -30%) rotate(-135deg); /* seta para cima */
       }
       .stepper button:active {
-        background: color-mix(in srgb, var(--c) 30%, transparent);
+        background: none;
+        color: var(--c);
+      }
+      .stepper button:active::after {
+        opacity: 0.8;
       }
       .stepper input {
-        flex: 1;
+        flex: none;
+        width: 64px;
+        height: 64px;
         min-width: 0;
-        height: 52px;
+        padding: 0;
         text-align: center;
         border-radius: 16px;
         border: 1px solid var(--border);
         background: rgba(255, 255, 255, 0.03);
         color: var(--text);
         font: inherit;
-        font-size: 20px;
+        font-size: 26px;
         font-weight: 700;
         outline: none;
+        -moz-appearance: textfield;
+        appearance: textfield;
+      }
+      .stepper input::-webkit-outer-spin-button,
+      .stepper input::-webkit-inner-spin-button {
+        -webkit-appearance: none;
+        margin: 0;
       }
       .stepper input:focus {
         border-color: var(--c);
@@ -2696,7 +2798,16 @@
         font-size: 15px;
       }
       .prot-row .stepper {
-        width: 150px;
+        margin: 0;
+      }
+      .prot-row .stepper input {
+        width: 52px;
+        height: 52px;
+        font-size: 22px;
+      }
+      .prot-row .stepper button {
+        width: 52px;
+        height: 28px;
       }
       .prot-total {
         display: flex;

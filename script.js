@@ -497,6 +497,7 @@ const SONS = {
   tremor: "tremor.mp3", // ao entrar no estado Tremor
   obsessao: "obsessao.mp3", // ao entrar no estado Obsessão
   desbloquear: "desbloquear.mp3", // ao desbloquear uma habilidade na aba Habilidades
+  botao: "botao.mp3", // botões − e + dos campos numéricos (barras, perícias, bônus, itens)
 };
 
 const audiosCache = {};
@@ -520,6 +521,14 @@ function tocarAudio(chave) {
     if (p && p.catch) p.catch(() => {}); // arquivo ausente ou bloqueado: segue sem som
   } catch (_) {}
 }
+
+// Som dos botões − / + de qualquer campo numérico (.stepper), inclusive os criados depois
+document.addEventListener("click", (e) => {
+  const b = e.target.closest && e.target.closest(".stepper > button");
+  if (!b) return;
+  const t = b.textContent.trim();
+  if (t === "+" || t === "−" || t === "-") tocarAudio("botao");
+});
 
 // Navegadores (principalmente no celular) só liberam o áudio depois de um toque do usuário.
 // No primeiro toque, "acorda" todos os sons em silêncio para que depois toquem a qualquer hora.
@@ -1133,9 +1142,18 @@ function syncModal() {
   curInput.value = b.cur;
   maxInput.value = b.max ?? "";
   const extra = editing === "pv" ? pvExtra() : 0;
-  document.querySelector("#maxField label").textContent = extra
-    ? "Valor máximo (base) · +" + extra + " do Vigor"
-    : "Valor máximo";
+  document.querySelector("#maxField label").textContent = "Valor máximo";
+  // Bônus do Vigor ao lado da caixa do valor máximo (na cor do Vigor)
+  const maxStepper = document.querySelector("#maxField .stepper");
+  let maxBonus = maxStepper.querySelector(".stepper-bonus");
+  if (!maxBonus) {
+    maxBonus = document.createElement("span");
+    maxBonus.className = "stepper-bonus";
+    maxStepper.appendChild(maxBonus);
+  }
+  maxBonus.hidden = !extra;
+  maxBonus.textContent = extra ? "+" + extra : "";
+  maxBonus.title = extra ? "Bônus de Vigor" : "";
   renderBars();
   renderAttrs();
   const barEl = document.querySelector('.bar[data-bar="' + editing + '"]');
@@ -1231,13 +1249,40 @@ function clampInt(v, min, max, fallback) {
   return Math.min(max, Math.max(min, v));
 }
 
-function syncPericia() {
+function syncPericia(animar) {
   const cfg = periciaCfg(editingPericia);
   qtdInput.value = cfg.qtd;
   bonusInput.value = cfg.bonus;
   dicePreview.innerHTML = rollHTML(cfg);
   dicePreview.setAttribute("aria-label", formatDado(cfg));
-  document.getElementById("qtdField").style.display = cfg.dado ? "" : "none";
+
+  // Sem dado escolhido: a quantidade some e o bônus fica centralizado (com animação)
+  const qtdField = document.getElementById("qtdField");
+  const bonusField = diceFields.querySelector(":scope > .field:nth-child(4)");
+  const semDado = !cfg.dado;
+  const mudou =
+    animar &&
+    diceFields.classList.contains("sem-dado") !== semDado &&
+    !matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const antes = mudou ? bonusField.getBoundingClientRect() : null;
+  qtdField.style.display = semDado ? "none" : "";
+  diceFields.classList.toggle("sem-dado", semDado);
+  if (mudou) {
+    const depois = bonusField.getBoundingClientRect();
+    const dx = antes.left + antes.width / 2 - (depois.left + depois.width / 2);
+    bonusField.animate(
+      [{ transform: "translateX(" + dx + "px)" }, { transform: "none" }],
+      { duration: 340, easing: "cubic-bezier(0.2, 0.8, 0.2, 1)" },
+    );
+    if (!semDado)
+      qtdField.animate(
+        [
+          { opacity: 0, transform: "scale(0.85)" },
+          { opacity: 1, transform: "none" },
+        ],
+        { duration: 280, easing: "ease-out" },
+      );
+  }
   dicePicker
     .querySelectorAll("button")
     .forEach((b) =>
@@ -1252,7 +1297,7 @@ function setPericia(patch) {
   cfg.qtd = clampInt(cfg.qtd, 1, 99, 1);
   cfg.bonus = clampInt(cfg.bonus, -99, 99, 0);
   state.pericias[editingPericia.id] = cfg;
-  syncPericia();
+  syncPericia(true);
 }
 
 function openPericia(p) {
