@@ -998,12 +998,11 @@
         transition: color 0.3s;
       }
       .para.bound .para-circle {
-        color: var(--c);
-        background: color-mix(in srgb, var(--c) 20%, transparent);
+        color: #0b0b10;
+        background: var(--c);
         border: 1.5px solid var(--c);
-        box-shadow:
-          0 0 22px -2px color-mix(in srgb, var(--c) 70%, transparent),
-          inset 0 0 14px color-mix(in srgb, var(--c) 25%, transparent);
+        filter: saturate(1.35) brightness(1.08);
+        box-shadow: 0 0 24px -2px color-mix(in srgb, var(--c) 80%, transparent);
       }
       .para.bound .para-name {
         color: var(--c);
@@ -1027,17 +1026,29 @@
       }
       .para.bound .para-tag {
         display: grid;
+        background: #0b0b10;
+        color: var(--c);
       }
 
       /* Ponto oculto destacado quando o vínculo paranormal está ativo */
       .attr.bound .attr-icon {
-        background: color-mix(in srgb, var(--c) 32%, transparent);
-        box-shadow:
-          0 0 18px -1px color-mix(in srgb, var(--c) 80%, transparent),
-          inset 0 0 10px color-mix(in srgb, var(--c) 30%, transparent);
+        color: #0b0b10;
+        background: var(--c);
+        border-color: var(--c);
+        filter: saturate(1.35) brightness(1.08);
+        box-shadow: 0 0 22px -2px color-mix(in srgb, var(--c) 80%, transparent);
       }
       .attr.bound .attr-name {
         color: var(--c);
+      }
+
+      /* Etiquetas: fundo mais saturado e brilhante */
+      .bar-state,
+      .pericia-attr,
+      .para-point,
+      .act-btn .act-tag,
+      .pick-item .pick-tag {
+        filter: saturate(1.45) brightness(1.1);
       }
 
       /* Popup do paranormal */
@@ -3329,6 +3340,10 @@
       .ficha-card.add .ficha-icone svg {
         width: 46px;
         height: 46px;
+      }
+      .ficha-card.add.nova .ficha-abrir {
+        --primary: #3ddc84;
+        --on: #04210f;
       }
       .ficha-card.add .ficha-nome {
         padding: 0;

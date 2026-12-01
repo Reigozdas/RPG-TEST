@@ -3228,8 +3228,8 @@ function botaoAcao(titulo, icone, fn) {
   return b;
 }
 
-function cartaoAcao(rotulo, icone, fn) {
-  const card = mk("div", "ficha-card add");
+function cartaoAcao(rotulo, icone, fn, extra) {
+  const card = mk("div", "ficha-card add" + (extra ? " " + extra : ""));
   const b = mk("button", "ficha-abrir");
   b.type = "button";
   const ic = mk("span", "ficha-icone");
@@ -3273,7 +3273,7 @@ function renderMenu() {
     menuGrid.appendChild(card);
   });
   menuGrid.append(
-    cartaoAcao("Nova ficha", MENU_ICONES.mais, novaFicha),
+    cartaoAcao("Nova ficha", MENU_ICONES.mais, novaFicha, "nova"),
     cartaoAcao("Importar", MENU_ICONES.subir, () => fichaFile.click()),
   );
   menuHint.hidden = lib.fichas.length > 0;
