@@ -197,8 +197,20 @@
           color-mix(in srgb, var(--primary) 35%, transparent) 35%,
           transparent 70%
         );
-        filter: blur(40px);
         opacity: 0.55;
+      }
+
+      /* Desempenho: animações infinitas só rodam na página visível */
+      body[data-view="menu"] .pager *,
+      body:not([data-page="0"]) #perfil *,
+      body:not([data-page="1"]) #status *,
+      body:not([data-page="3"]) #rolagens * {
+        animation-play-state: paused !important;
+      }
+      /* Durante o deslize entre páginas, o nav não refaz o blur a cada quadro */
+      body.swiping .nav {
+        backdrop-filter: none;
+        -webkit-backdrop-filter: none;
       }
 
       /* ---------- Cabeçalho e área vazia ---------- */

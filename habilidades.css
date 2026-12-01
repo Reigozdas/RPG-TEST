@@ -39,9 +39,9 @@
 #habilidades .hab-root::after {
   content: "";
   position: absolute;
-  left: -200%;
+  left: -100%;
   bottom: -350px;
-  width: 500%;
+  width: 300%;
   height: 900px;
   pointer-events: none;
   z-index: 1;
@@ -52,8 +52,26 @@
     rgba(var(--luz-rgb), 0.12) 45%,
     transparent 72%
   );
-  filter: blur(45px);
+  /* sem filter: blur (o degradê já é suave e o blur gigante custava caro) */
+  will-change: transform, opacity;
   animation: habLuzFundo 9s ease-in-out infinite alternate;
+  animation-play-state: paused; /* só roda com a aba Habilidades na tela */
+}
+body[data-view="ficha"][data-page="2"] #habilidades .hab-root::after {
+  animation-play-state: running;
+}
+/* Durante arrasto/zoom: sem sombras e brilhos, só o essencial */
+#habilidades .hab-area.arrastando .linha,
+#habilidades .hab-area.arrastando .circulo {
+  filter: none !important;
+  box-shadow: none !important;
+}
+/* Fora da aba Habilidades: sem backdrop-filter */
+body:not([data-page="2"]) #habilidades .hab-glass,
+body:not([data-page="2"]) #habilidades .hab-abas,
+body:not([data-page="2"]) #habilidades .hab-lista {
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
 }
 @keyframes habLuzFundo {
   0% {

@@ -3108,14 +3108,19 @@ const pager = document.getElementById("pager");
 const buttons = [...document.querySelectorAll("#nav button:not(.nav-menu)")];
 
 function setPage(i) {
+  if (document.body.dataset.page === String(i)) return; // evita refazer tudo a cada evento de scroll
   document.body.dataset.page = i;
   if (i === 3 && window.refreshRolagens) window.refreshRolagens(); // 3 = Rolagens
   buttons.forEach((b, idx) => b.classList.toggle("active", idx === i));
 }
 
+let swipeTimer = 0;
 pager.addEventListener(
   "scroll",
   () => {
+    document.body.classList.add("swiping");
+    clearTimeout(swipeTimer);
+    swipeTimer = setTimeout(() => document.body.classList.remove("swiping"), 140);
     setPage(Math.round(pager.scrollLeft / pager.clientWidth));
   },
   { passive: true },

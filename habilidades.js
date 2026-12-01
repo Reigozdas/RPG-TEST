@@ -203,18 +203,17 @@
       }
 
       ctx.clearRect(0, 0, w, h);
-      const preenche = corRgb(corParticulas);
-      ctx.shadowBlur = 6;
-      ctx.shadowColor = "rgba(" + corRgb(corLuz) + ", 0.5)";
+      // sem shadowBlur (era o maior custo por quadro); opacidade via globalAlpha
+      ctx.fillStyle = "rgb(" + corRgb(corParticulas) + ")";
       lista.forEach((p) => {
         p.y -= p.vy;
         p.x += p.vx;
         if (p.y < -10 || p.x < -10 || p.x > w + 10) reiniciar(p, false);
         // quanto mais alto, mais a partícula some
         const op = Math.max(0, 0.7 * (p.y / h));
+        ctx.globalAlpha = op;
         ctx.beginPath();
         ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
-        ctx.fillStyle = "rgba(" + preenche + ", " + op + ")";
         ctx.fill();
       });
     }
