@@ -64,11 +64,50 @@ const ESCUDO_QUEBRADO =
   '</svg>';
 
 /* ----- Vínculos paranormais ----- */
-const ICONE_PARANORMAL = {
+// Cada vínculo tem 2 imagens na pasta "icones/":
+//   <nome>_fundo.png  -> preenche o círculo
+//   <nome>_icone.png  -> fica no centro, por cima do fundo
+// Ex.: elo_fundo.png, elo_icone.png, chama_fundo.png, chama_icone.png ...
+// Se não achar .png, tenta .jpg. Se o ícone não existir, usa o SVG original;
+// se o fundo não existir, o círculo fica com a cor padrão.
+// O tamanho e as cores (bloqueado/desbloqueado) ficam no style.css
+// (.para-fundo / .para-icone). O ícone é pintado pelo CSS (precisa de PNG transparente).
+const PASTA_ICONES = "icones/";
+
+const ICONE_PARANORMAL_SVG = {
   elo: svgIcon('<path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1"/><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/>'),
   chama: svgIcon('<path d="M12 3c1 3.5 5 5.5 5 10a5 5 0 0 1-10 0c0-2 1-3 2-4 .3 1.2 1 2 2 2 0-3-.5-5 1-8z"/>'),
   anseio: svgIcon('<path d="M12 3l2 6 6 3-6 3-2 6-2-6-6-3 6-3z"/>'),
   eco: svgIcon('<path d="M6 3h12M6 21h12M7 3v3.5L12 12l-5 5.5V21M17 3v3.5L12 12l5 5.5V21"/>'),
+};
+
+const _urlVinc = (nome, tipo, ext) => PASTA_ICONES + nome + "_" + tipo + "." + ext;
+const _vincFalha = (img) => {
+  const nome = img.dataset.nome;
+  const tipo = img.dataset.tipo;
+  if (!img.dataset.tentou) {
+    img.dataset.tentou = "1";
+    img.src = _urlVinc(nome, tipo, "jpg");
+    return;
+  }
+  img.onerror = null;
+  if (tipo === "icone") img.parentElement.outerHTML = ICONE_PARANORMAL_SVG[nome];
+  else img.remove();
+};
+const _imgVinc = (nome, tipo) =>
+  '<img data-nome="' + nome + '" data-tipo="' + tipo + '" src="' +
+  _urlVinc(nome, tipo, "png") + '" alt="" draggable="false" onerror="_vincFalha(this)">';
+// Fundo: imagem que preenche o círculo.
+const _fundoVinc = (nome) =>
+  _imgVinc(nome, "fundo").replace("<img ", '<img class="para-fundo" ');
+// Ícone: o CSS pinta ele (cor de destaque ou preto). Use PNG com fundo transparente.
+const _iconeVinc = (nome) => '<span class="para-icone">' + _imgVinc(nome, "icone") + "</span>";
+const imgParanormal = (nome) => _fundoVinc(nome) + _iconeVinc(nome);
+const ICONE_PARANORMAL = {
+  elo: imgParanormal("elo"),
+  chama: imgParanormal("chama"),
+  anseio: imgParanormal("anseio"),
+  eco: imgParanormal("eco"),
 };
 
 /* ----- Interface (antes espalhados no script.js) ----- */

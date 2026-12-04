@@ -545,23 +545,29 @@
   <!-- Opções da ficha: cor do tema -->
   <div class="modal" id="themeModal">
     <div class="sheet" style="--c: var(--perfil-primary)">
-      <h2>Cor do tema</h2>
-      <div class="theme-label">Temas</div>
+      <h2>Tema</h2>
+      <div class="theme-label">Fundo</div>
+      <div class="fundo-scroll" id="fundoScroll"></div>
+      <input type="file" id="fundoFile" accept="image/*" hidden />
+      <div class="theme-tabs" id="themeTabs" role="tablist" aria-label="Grupos de cores">
+        <button class="theme-tab active" type="button" role="tab" data-aba="temas">Temas</button>
+        <button class="theme-tab" type="button" role="tab" data-aba="alt">Alternativos</button>
+        <button class="theme-tab" type="button" role="tab" data-aba="salvos">Meus presets</button>
+      </div>
       <div class="theme-grid" id="themeGrid"></div>
-      <div class="theme-label">Alternativos</div>
-      <div class="theme-grid" id="themeGridAlt"></div>
-      <div class="theme-label">Meus presets</div>
-      <div class="theme-grid" id="themeGridSalvos"></div>
-      <div class="theme-label">Personalizado</div>
-      <div class="theme-custom-row">
-        <label class="theme-custom">
-          <span>Destaque</span>
-          <input type="color" id="themeCustom" value="#8b5cf6" />
-        </label>
-        <label class="theme-custom">
-          <span>Apoio (escura)</span>
-          <input type="color" id="themeCustom2" value="#2a1f4d" />
-        </label>
+      <div class="theme-grid" id="themeGridAlt" hidden></div>
+      <div class="theme-grid" id="themeGridSalvos" hidden></div>
+      <!-- Aparece ao tocar de novo na cor já escolhida -->
+      <div class="theme-editor" id="themeEditor" hidden>
+        <div class="theme-split" id="themeSplit">
+          <label class="half a" title="Destaque"><input type="color" id="themeCustom" value="#8b5cf6" aria-label="Cor de destaque" /></label>
+          <label class="half b" title="Apoio (escura)"><input type="color" id="themeCustom2" value="#2a1f4d" aria-label="Cor de apoio" /></label>
+        </div>
+        <div class="theme-editor-info">
+          <div class="theme-label">Personalizado</div>
+          <p>Toque numa metade do círculo para mudar a cor: a de cima é o destaque e a de baixo é o apoio (escura).</p>
+          <button class="theme-editor-fechar" id="themeEditorFechar" type="button">Fechar</button>
+        </div>
       </div>
     </div>
   </div>

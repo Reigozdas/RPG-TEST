@@ -32,6 +32,8 @@ const ESTADO_PADRAO = () => ({
   habilidades: null, // árvore importada na aba Habilidades (ver habilidades.js)
   tema: null, // cor de destaque escolhida (#rrggbb) ou null = cores padrão de cada página
   tema2: null, // cor de apoio (a parte escura do tema, #rrggbb); null = derivada do destaque
+  fundo: null, // fundo do tema: id de um vínculo desbloqueado ("elo"...), "custom" ou null = sem fundo
+  fundoImg: "", // imagem do fundo personalizado (data URL)
 });
 
 // Objeto único da ficha aberta. Ao trocar de ficha ele é esvaziado e
@@ -66,6 +68,16 @@ function normalizarEstado(st) {
     st.pericias = {};
   if (!st.paranormal || typeof st.paranormal !== "object")
     st.paranormal = {};
+  // Fundo do tema: só vale de um vínculo desbloqueado, ou o personalizado com imagem
+  if (typeof st.fundoImg !== "string" || (st.fundoImg && !/^data:image\//.test(st.fundoImg)))
+    st.fundoImg = "";
+  if (st.fundo === "custom") {
+    if (!st.fundoImg) st.fundo = null;
+  } else if (["onda", "brasas", "chuva", "estrelas", "aurora", "brilho", "camadas", "fluido", "fios", "nevoa", "relevo"].includes(st.fundo)) {
+    // fundos animados: sempre disponíveis
+  } else if (!(["elo", "chama", "anseio", "eco"].includes(st.fundo) && st.paranormal[st.fundo])) {
+    st.fundo = null;
+  }
   st.social = Array.isArray(st.social)
     ? st.social.filter((s) => s && typeof s === "object" && typeof s.id === "string")
     : [];
@@ -413,6 +425,7 @@ const PARANORMAL = [
     id: "elo",
     nome: "O Elo",
     ponto: "vinculo",
+    cor: "#ff3b4a", // vermelho (cor do vínculo)
     icone: ICONE_PARANORMAL.elo,
     descricao:
       "Uma ligação invisível que prende o personagem a algo além do véu. Quanto mais forte o elo, mais difícil é se afastar.",
@@ -429,6 +442,7 @@ const PARANORMAL = [
     id: "anseio",
     nome: "O Anseio",
     ponto: "desejo",
+    cor: "#3ddc84", // verde (cor do vínculo)
     icone: ICONE_PARANORMAL.anseio,
     descricao:
       "Uma vontade que nunca se sacia. Ela sussurra promessas e empurra o personagem para além dos próprios limites.",
@@ -807,7 +821,8 @@ function criarSwatch(cor, apoio, ativo, titulo, aoClicar) {
   b.style.setProperty("--sw2", apoio);
   b.title = titulo;
   b.setAttribute("aria-label", titulo);
-  b.addEventListener("click", aoClicar);
+  // Tocar de novo na cor já escolhida abre / fecha o editor personalizado
+  b.addEventListener("click", ativo ? () => alternarEditorTema() : aoClicar);
   return b;
 }
 function slotTema(filho, aoExcluir) {
@@ -874,6 +889,7 @@ function renderTemaOpcoes(sincronizar = true) {
     themeCustom.value = state.tema || "#8b5cf6";
     themeCustom2.value = apoioAtual || apoioPadrao(themeCustom.value);
     apoioManual = !!state.tema && apoioAtual !== apoioPadrao(state.tema);
+    pintarSplitTema();
   }
 }
 
@@ -888,8 +904,48 @@ function salvarPreset() {
   aviso("Preset salvo.");
 }
 
+/* ----- Abas (Temas / Alternativos / Meus presets) e editor personalizado ----- */
+const themeTabs = document.getElementById("themeTabs");
+const themeEditor = document.getElementById("themeEditor");
+const themeSplit = document.getElementById("themeSplit");
+const GRADES_TEMA = { temas: themeGrid, alt: themeGridAlt, salvos: themeGridSalvos };
+
+function mostrarAbaTema(aba) {
+  Object.entries(GRADES_TEMA).forEach(([k, g]) => (g.hidden = k !== aba));
+  themeTabs.querySelectorAll(".theme-tab").forEach((t) => {
+    const on = t.dataset.aba === aba;
+    t.classList.toggle("active", on);
+    t.setAttribute("aria-selected", on ? "true" : "false");
+  });
+}
+themeTabs.addEventListener("click", (e) => {
+  const t = e.target.closest(".theme-tab");
+  if (t) mostrarAbaTema(t.dataset.aba);
+});
+function pintarSplitTema() {
+  themeSplit.style.setProperty("--sw", themeCustom.value);
+  themeSplit.style.setProperty("--sw2", themeCustom2.value);
+}
+function alternarEditorTema(abrir) {
+  const mostrar = abrir === undefined ? themeEditor.hidden : abrir;
+  if (mostrar && !state.tema) return; // sem cor escolhida não há o que editar
+  themeEditor.hidden = !mostrar;
+  if (mostrar) pintarSplitTema();
+}
+document.getElementById("themeEditorFechar").addEventListener("click", () => alternarEditorTema(false));
+
 themeBtn.addEventListener("click", () => {
   renderTemaOpcoes();
+  renderFundoCards();
+  alternarEditorTema(false);
+  // Abre a aba onde está a cor atual
+  const apoio = state.tema ? state.tema2 || apoioPadrao(state.tema) : null;
+  let aba = "temas";
+  if (state.tema && !TEMAS.some(([p, s]) => p === state.tema && s === apoio)) {
+    if (TEMAS_ALT.some(([p, s]) => p === state.tema && s === apoio)) aba = "alt";
+    else if (presets.some((x) => x.p === state.tema && x.s === apoio)) aba = "salvos";
+  }
+  mostrarAbaTema(aba);
   themeModal.classList.add("open");
 });
 // Cor personalizada: destaque e apoio. Enquanto o apoio não for mexido, ele acompanha o destaque.
@@ -897,14 +953,351 @@ themeCustom.addEventListener("input", () => {
   const cor = themeCustom.value.toLowerCase();
   if (!apoioManual) themeCustom2.value = apoioPadrao(cor);
   escolherTema(cor, themeCustom2.value.toLowerCase(), false);
+  pintarSplitTema();
 });
 themeCustom2.addEventListener("input", () => {
   apoioManual = true;
   escolherTema(themeCustom.value.toLowerCase(), themeCustom2.value.toLowerCase(), false);
+  pintarSplitTema();
 });
 themeModal.addEventListener("click", (e) => {
   if (e.target === themeModal) themeModal.classList.remove("open");
 });
+
+/* ----- Fundo do tema: fundos dos vínculos desbloqueados ou imagem própria ----- */
+// Cada página tem uma camada de efeitos (.fx); o fundo entra nela, atrás da luz do tema
+document.querySelectorAll(".page-fx .fx").forEach((fx) => {
+  const d = document.createElement("div");
+  d.className = "fx-fundo";
+  fx.prepend(d);
+});
+
+const fundoScroll = document.getElementById("fundoScroll");
+const fundoFile = document.getElementById("fundoFile");
+const raizEstilo = document.documentElement.style;
+
+// Descobre a imagem de fundo do vínculo na pasta icones/ (.png, senão .jpg)
+const fundoVincCache = new Map();
+function resolverFundoVinc(nome) {
+  if (!fundoVincCache.has(nome)) {
+    fundoVincCache.set(
+      nome,
+      new Promise((ok) => {
+        const tentar = (exts) => {
+          if (!exts.length) return ok(null);
+          const url = _urlVinc(nome, "fundo", exts[0]);
+          const im = new Image();
+          im.onload = () => ok(url);
+          im.onerror = () => tentar(exts.slice(1));
+          im.src = url;
+        };
+        tentar(["png", "jpg"]);
+      }),
+    );
+  }
+  return fundoVincCache.get(nome);
+}
+
+function limparFundoVisual() {
+  document.documentElement.classList.remove("tem-fundo", "tema-onda", "anim-cheio");
+  delete document.documentElement.dataset.anim;
+  raizEstilo.removeProperty("--fundo-img");
+}
+
+// Temas animados: o desenho de cada um está na seção 15 (canvas); a cor vem do tema
+const FUNDOS_ANIMADOS = [
+  {
+    id: "onda",
+    nome: "Onda",
+    prev:
+      '<path d="M-5 120C20 70 40 130 62 90S90 50 105 60" stroke-width="2.2" opacity=".95"/>' +
+      '<path d="M-5 128C20 78 40 138 62 98S90 58 105 68" stroke-width="1.2" opacity=".6"/>' +
+      '<path d="M-5 136C20 86 40 146 62 106S90 66 105 76" stroke-width="1.2" opacity=".4"/>' +
+      '<path d="M-5 100C25 60 45 100 70 62S95 30 105 36" stroke-width="1.2" opacity=".5"/>',
+  },
+  {
+    id: "brasas",
+    nome: "Brasas",
+    prev:
+      '<g fill="currentColor" stroke="none"><circle cx="22" cy="118" r="3"/><circle cx="46" cy="96" r="2"/><circle cx="68" cy="124" r="2.6"/><circle cx="80" cy="82" r="1.8"/><circle cx="34" cy="62" r="1.6"/><circle cx="58" cy="48" r="2.2"/><circle cx="84" cy="30" r="1.4"/><circle cx="18" cy="34" r="1.2"/></g>',
+  },
+  {
+    id: "chuva",
+    nome: "Chuva",
+    prev:
+      '<path d="M20 20 12 52M44 6 36 38M68 30 60 62M90 12 82 44M30 80 22 112M58 90 50 122M82 76 74 108" stroke-width="1.6" opacity=".8"/>',
+  },
+  {
+    id: "estrelas",
+    nome: "Estrelas",
+    prev:
+      '<g fill="currentColor" stroke="none"><circle cx="20" cy="30" r="2"/><circle cx="62" cy="18" r="1.2"/><circle cx="84" cy="52" r="2.2"/><circle cx="38" cy="74" r="1.2"/><circle cx="70" cy="100" r="1.8"/><circle cx="16" cy="108" r="1.2"/><circle cx="50" cy="126" r="2"/><circle cx="90" cy="120" r="1"/></g>',
+  },
+  {
+    id: "brilho",
+    nome: "Brilho",
+    prev:
+      '<g fill="currentColor" stroke="none"><circle cx="50" cy="156" r="100" opacity=".1"/><circle cx="50" cy="156" r="74" opacity=".13"/><circle cx="50" cy="156" r="50" opacity=".18"/><circle cx="50" cy="156" r="28" opacity=".26"/><circle cx="50" cy="156" r="12" opacity=".4"/></g>',
+  },
+  {
+    id: "camadas",
+    nome: "Camadas",
+    prev:
+      '<g fill="currentColor" stroke="none"><path d="M8 60Q8 50 20 44L96 8V142L20 100Q8 94 8 84Z" opacity=".22"/><path d="M30 64Q30 54 42 48L100 20V130L42 104Q30 98 30 88Z" opacity=".28"/><path d="M54 66Q54 58 64 52L100 36V114L64 100Q54 94 54 86Z" opacity=".34"/></g>',
+  },
+  {
+    id: "fluido",
+    nome: "Fluido",
+    prev:
+      '<path d="M0 60C30 52 56 70 62 96S40 130 50 150H0Z" fill="currentColor" stroke="none" opacity=".3"/><path d="M0 60C30 52 56 70 62 96S40 130 50 150" stroke-width="2.4"/><path d="M100 96C80 110 76 140 84 150H100Z" fill="currentColor" stroke="none" opacity=".3"/>',
+  },
+  {
+    id: "fios",
+    nome: "Fios",
+    prev:
+      '<path d="M24 148C-4 112 70 100 50 70S20 36 60 6M32 148C8 112 74 102 56 72S28 38 64 8M40 148C20 114 78 104 62 74S36 40 68 10M48 148C32 116 82 106 68 76S44 42 72 12M56 148C44 118 86 108 74 78S52 44 76 14M64 148C56 120 90 110 80 80S60 46 80 16" stroke-width="1" opacity=".85"/>',
+  },
+  {
+    id: "aurora",
+    nome: "Aurora",
+    prev:
+      '<path d="M10 72V34M18 68V24M26 64V18M34 62V26M42 60V16M50 62V22M58 66V28M66 70V36M74 72V42M82 70V34M90 66V28" stroke-width="4" opacity=".7"/>' +
+      '<path d="M10 112V82M18 108V74M26 104V70M34 102V78M42 100V68M50 102V74M58 106V80M66 110V88M74 112V92M82 110V86M90 106V80" stroke-width="4" opacity=".4"/>',
+  },
+  {
+    id: "nevoa",
+    nome: "Névoa",
+    prev:
+      '<g fill="currentColor" stroke="none"><ellipse cx="30" cy="112" rx="50" ry="22" opacity=".2"/><ellipse cx="72" cy="92" rx="42" ry="18" opacity=".17"/><ellipse cx="38" cy="66" rx="52" ry="20" opacity=".14"/><ellipse cx="72" cy="36" rx="38" ry="16" opacity=".11"/><ellipse cx="30" cy="16" rx="34" ry="12" opacity=".08"/></g>',
+  },
+  {
+    id: "relevo",
+    nome: "Relevo",
+    prev:
+      '<path d="M-4 44C20 18 70 22 98 52S80 108 40 100-14 72-4 44Z" stroke-width="1" opacity=".85"/>' +
+      '<path d="M12 50C30 32 66 36 84 56S72 92 44 88 2 68 12 50Z" stroke-width="1" opacity=".7"/>' +
+      '<path d="M28 56C40 46 60 48 68 60S60 78 46 76 20 66 28 56Z" stroke-width="1" opacity=".6"/>' +
+      '<path d="M-6 130C20 112 56 124 70 140S84 150 100 146M-6 142C18 126 50 136 62 150" stroke-width="1" opacity=".6"/>',
+  },
+];
+
+let fundoToken = 0;
+async function aplicarFundo() {
+  const meu = ++fundoToken;
+  const id = state.fundo;
+  if (!id) return limparFundoVisual();
+  if (FUNDOS_ANIMADOS.some((f) => f.id === id)) {
+    // Tema animado (canvas): sem imagem, a cor vem do tema
+    limparFundoVisual();
+    document.documentElement.dataset.anim = id;
+    document.documentElement.classList.toggle("anim-cheio", id !== "onda"); // a onda fica só na base
+    document.documentElement.classList.add("tema-onda");
+    return;
+  }
+  const url = id === "custom" ? state.fundoImg : await resolverFundoVinc(id);
+  if (meu !== fundoToken) return; // chegou outra escolha enquanto carregava
+  if (!url) return limparFundoVisual();
+  raizEstilo.setProperty("--fundo-img", 'url("' + url + '")');
+  document.documentElement.classList.add("tem-fundo");
+}
+
+function marcarFundoAtivo() {
+  fundoScroll.querySelectorAll(".fundo-card").forEach((c) => {
+    const ativo = (c.dataset.fundo || "") === (state.fundo || "");
+    c.classList.toggle("active", ativo);
+    c.setAttribute("aria-pressed", ativo ? "true" : "false");
+  });
+}
+
+function escolherFundo(id) {
+  state.fundo = id;
+  // Fundo de vínculo paranormal: o tema da ficha assume a cor de destaque do próprio vínculo
+  const vinc = PARANORMAL.find((p) => p.id === id);
+  if (vinc) {
+    const cor = (vinc.cor || itemColor(vinc.ponto)).toLowerCase();
+    escolherTema(cor, apoioPadrao(cor));
+  }
+  save();
+  aplicarFundo();
+  marcarFundoAtivo();
+}
+
+function criarCardFundo(id, nome, cor) {
+  const b = document.createElement("button");
+  b.type = "button";
+  b.className = "fundo-card";
+  b.dataset.fundo = id || "";
+  if (cor) b.style.setProperty("--fc", cor);
+  b.title = nome;
+  const rotulo = document.createElement("span");
+  rotulo.className = "fundo-nome";
+  rotulo.textContent = nome;
+  const ck = document.createElement("span");
+  ck.className = "fundo-ck";
+  ck.innerHTML = ICON_CHECK;
+  b.append(rotulo, ck);
+  // Bolinha com a cor de destaque que este fundo aplica ao tema
+  if (cor) {
+    const dot = document.createElement("span");
+    dot.className = "fundo-cor";
+    dot.title = "Cor de destaque " + cor;
+    b.appendChild(dot);
+  }
+  return b;
+}
+
+function renderFundoCards() {
+  const pos = fundoScroll.scrollLeft;
+  fundoScroll.innerHTML = "";
+
+  // Sem fundo
+  const nenhum = criarCardFundo(null, "Sem fundo");
+  nenhum.classList.add("vazio");
+  nenhum.insertAdjacentHTML(
+    "afterbegin",
+    '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path d="M6.3 6.3l11.4 11.4"/></svg>',
+  );
+  nenhum.addEventListener("click", () => escolherFundo(null));
+  fundoScroll.appendChild(nenhum);
+
+  // Temas animados, na cor de destaque do tema
+  FUNDOS_ANIMADOS.forEach((f) => {
+    const card = criarCardFundo(f.id, f.nome);
+    card.style.setProperty("--fc", "var(--perfil-primary)");
+    card.insertAdjacentHTML(
+      "afterbegin",
+      '<svg class="fundo-onda-prev" viewBox="0 0 100 150" preserveAspectRatio="none" fill="none" stroke="currentColor" stroke-linecap="round" aria-hidden="true">' +
+        f.prev +
+        "</svg>",
+    );
+    card.addEventListener("click", () => escolherFundo(f.id));
+    fundoScroll.appendChild(card);
+  });
+
+  // Fundos dos vínculos: só os desbloqueados (vinculados)
+  PARANORMAL.filter((p) => state.paranormal[p.id]).forEach((p) => {
+    const card = criarCardFundo(p.id, p.nome, p.cor || itemColor(p.ponto));
+    card.hidden = true; // só aparece se a imagem existir na pasta icones/
+    resolverFundoVinc(p.id).then((url) => {
+      if (!url) return;
+      const img = document.createElement("img");
+      img.src = url;
+      img.alt = "";
+      img.draggable = false;
+      card.prepend(img);
+      card.hidden = false;
+    });
+    card.addEventListener("click", () => escolherFundo(p.id));
+    fundoScroll.appendChild(card);
+  });
+
+  // Personalizado: carrega uma imagem do aparelho
+  const custom = criarCardFundo("custom", "Personalizado");
+  if (state.fundoImg) {
+    const img = document.createElement("img");
+    img.src = state.fundoImg;
+    img.alt = "";
+    img.draggable = false;
+    custom.prepend(img);
+  } else {
+    custom.classList.add("vazio", "tracejado");
+    custom.insertAdjacentHTML("afterbegin", ICON_TEMA_NOVO);
+  }
+  custom.addEventListener("click", () => {
+    // sem imagem ainda, ou já em uso: abre para escolher/trocar; senão apenas ativa
+    if (!state.fundoImg || state.fundo === "custom") fundoFile.click();
+    else escolherFundo("custom");
+  });
+  fundoScroll.appendChild(custom);
+
+  marcarFundoAtivo();
+  fundoScroll.scrollLeft = pos;
+}
+
+// Reduz a imagem para não estourar o armazenamento do navegador
+function carregarFundoCustom(file) {
+  const reader = new FileReader();
+  reader.onload = () => {
+    const img = new Image();
+    img.onload = () => {
+      const MAX = 1280;
+      const escala = Math.min(1, MAX / Math.max(img.width, img.height));
+      const c = document.createElement("canvas");
+      c.width = Math.round(img.width * escala);
+      c.height = Math.round(img.height * escala);
+      c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
+      state.fundoImg = c.toDataURL("image/jpeg", 0.82);
+      state.fundo = "custom";
+      save();
+      aplicarFundo();
+      renderFundoCards();
+    };
+    img.onerror = () => aviso("Não foi possível abrir essa imagem.");
+    img.src = reader.result;
+  };
+  reader.readAsDataURL(file);
+}
+fundoFile.addEventListener("change", () => {
+  const f = fundoFile.files[0];
+  if (f) carregarFundoCustom(f);
+  fundoFile.value = "";
+});
+
+// Mouse: segurar o clique e arrastar desliza a faixa (no celular o toque já rola sozinho)
+(function () {
+  let x0 = 0, rolagem0 = 0, id = null, arrastou = false;
+  fundoScroll.addEventListener("pointerdown", (e) => {
+    if (e.pointerType !== "mouse" || e.button !== 0) return;
+    id = e.pointerId;
+    x0 = e.clientX;
+    rolagem0 = fundoScroll.scrollLeft;
+    arrastou = false;
+  });
+  window.addEventListener("pointermove", (e) => {
+    if (id === null || e.pointerId !== id) return;
+    const dx = e.clientX - x0;
+    if (!arrastou && Math.abs(dx) < 5) return;
+    if (!arrastou) {
+      arrastou = true;
+      fundoScroll.classList.add("arrastando");
+    }
+    fundoScroll.scrollLeft = rolagem0 - dx;
+  });
+  const soltar = (e) => {
+    if (id === null || (e && e.pointerId !== id)) return;
+    id = null;
+    fundoScroll.classList.remove("arrastando");
+  };
+  window.addEventListener("pointerup", soltar);
+  window.addEventListener("pointercancel", soltar);
+  // Um arrasto não conta como clique no card
+  fundoScroll.addEventListener(
+    "click",
+    (e) => {
+      if (arrastou) {
+        e.stopPropagation();
+        e.preventDefault();
+        arrastou = false;
+      }
+    },
+    true,
+  );
+  fundoScroll.addEventListener("dragstart", (e) => e.preventDefault());
+})();
+
+// Roda do mouse desliza a faixa de lado (no celular basta arrastar)
+fundoScroll.addEventListener(
+  "wheel",
+  (e) => {
+    const max = fundoScroll.scrollWidth - fundoScroll.clientWidth;
+    if (Math.abs(e.deltaY) <= Math.abs(e.deltaX) || max <= 0) return;
+    if ((e.deltaY > 0 && fundoScroll.scrollLeft < max) || (e.deltaY < 0 && fundoScroll.scrollLeft > 0)) {
+      fundoScroll.scrollLeft += e.deltaY;
+      e.preventDefault();
+    }
+  },
+  { passive: false },
+);
 
 /* ========================================================================
    05 · STATUS: PV, SANIDADE E ATRIBUTOS
@@ -1360,7 +1753,7 @@ function renderParanormal() {
     const b = document.createElement("button");
     b.type = "button";
     b.className = "para" + (bound ? " bound" : "");
-    b.style.setProperty("--c", itemColor(p.ponto));
+    b.style.setProperty("--c", p.cor || itemColor(p.ponto));
     b.innerHTML =
       '<span class="para-circle">' +
       p.icone +
@@ -1390,12 +1783,13 @@ function syncPara() {
   const bound = !!state.paranormal[p.id];
   paraBind.textContent = bound ? "Desvincular" : "Vincular";
   paraBind.classList.toggle("ghost", bound);
+  document.getElementById("paraBig").classList.toggle("bound", bound);
 }
 
 function openPara(id) {
   const p = PARANORMAL.find((x) => x.id === id);
   paraOpen = id;
-  paraModal.style.setProperty("--c", itemColor(p.ponto));
+  paraModal.style.setProperty("--c", p.cor || itemColor(p.ponto));
   document.getElementById("paraBig").innerHTML = p.icone;
   document.getElementById("paraTitle").textContent = p.nome;
   document.getElementById("paraPoint").textContent =
@@ -1413,6 +1807,10 @@ function closePara() {
 paraBind.addEventListener("click", () => {
   tocarAudio(state.paranormal[paraOpen] ? "desvincular" : "vincular");
   state.paranormal[paraOpen] = !state.paranormal[paraOpen];
+  if (!state.paranormal[paraOpen] && state.fundo === paraOpen) {
+    state.fundo = null; // o fundo só vale enquanto o vínculo está desbloqueado
+    aplicarFundo();
+  }
   save();
   renderParanormal();
   closePara();
@@ -3498,6 +3896,7 @@ function voltarMenu() {
   if (window.resetRolagens) window.resetRolagens();
   document.body.dataset.view = "menu";
   aplicarTema(null); // o menu de fichas usa as cores padrão
+  limparFundoVisual();
   renderMenu();
 }
 document.getElementById("navMenu").addEventListener("click", voltarMenu);
@@ -3621,6 +4020,7 @@ fichaFile.addEventListener("change", async () => {
 function renderTudo() {
   sanAnt = null; // ficha recém-aberta: o estado da Sanidade não dispara som
   aplicarTema(state.tema, state.tema2);
+  aplicarFundo();
   nameInput.value = state.nome;
   renderImage();
   renderBars();
@@ -3638,14 +4038,40 @@ renderTudo();
 carregarDados().then(renderMenu);
 
 /* ========================================================================
-   15 · ONDA DO STATUS
-   Fitas translúcidas animadas em canvas, na base da página Status.
-   Só desenha com a página Status aberta. A cor vem de --primary.
+   15 · ONDA (TEMA)
+   Fitas translúcidas animadas em canvas, na base das páginas Perfil, Status
+   e Rolagens. Só existe com o tema "Onda" escolhido e desenha apenas a página
+   aberta. A cor vem de --primary de cada página.
    ======================================================================== */
 (function () {
-  const cv = document.getElementById("ondaCanvas");
-  if (!cv) return;
-  const ctx = cv.getContext("2d");
+  // Um canvas por página com camada de efeitos (o do Status já vem no HTML)
+  const cvs = [...document.querySelectorAll(".page-fx .fx")].map((fx) => {
+    let c = fx.querySelector("canvas.onda");
+    if (!c) {
+      c = document.createElement("canvas");
+      c.className = "onda";
+      c.setAttribute("aria-hidden", "true");
+      fx.appendChild(c);
+    }
+    return c;
+  });
+  let cv = null; // canvas da página aberta
+  let ctx = null;
+  const PAGINA_ONDA = { 0: "perfil", 1: "status", 3: "rolagens" };
+  const canvasAtual = () => {
+    const id = PAGINA_ONDA[document.body.dataset.page];
+    return id ? document.querySelector("#" + id + " canvas.onda") : null;
+  };
+  function selecionar() {
+    const c = canvasAtual();
+    if (c === cv) return;
+    cv = c;
+    ctx = c ? c.getContext("2d") : null;
+    if (c) {
+      medir();
+      lerCor();
+    }
+  }
   const reduzir = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
   const TAU = Math.PI * 2;
   const PASSOS = 56; // pontos por curva
@@ -3755,7 +4181,509 @@ carregarDados().then(renderMenu);
     ctx.stroke();
   }
 
+  /* ----- Outros temas animados (posição calculada só pelo tempo: sem estado) ----- */
+  // Sementes fixas: cada partícula usa quatro números entre 0 e 1
+  const SEM = Array.from({ length: 90 }, () => [Math.random(), Math.random(), Math.random(), Math.random()]);
+  function preparar() {
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, W, H);
+    ctx.globalCompositeOperation = "lighter";
+    ctx.lineJoin = "round";
+    ctx.lineCap = "round";
+  }
+  function brilho(x, y, r, c, alfa) {
+    const g = ctx.createRadialGradient(x, y, 0, x, y, r);
+    g.addColorStop(0, rgba(c, alfa));
+    g.addColorStop(1, rgba(c, 0));
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.arc(x, y, r, 0, TAU);
+    ctx.fill();
+  }
+  function desenharBrasas(t) {
+    preparar();
+    const quente = clarear(cor, 0.4);
+    const ciclo = H + 40;
+    for (let i = 0; i < 46; i++) {
+      const [a, b, c, d] = SEM[i];
+      const y = H + 20 - ((t * (14 + a * 28) + c * ciclo) % ciclo);
+      const x = d * W + Math.sin(t * (0.4 + a) + c * TAU) * 18;
+      const sobe = Math.min(1, Math.max(0, y / (H * 0.25)));
+      const alfa = (0.35 + 0.55 * b) * sobe * (0.65 + 0.35 * Math.sin(t * 3 + i));
+      brilho(x, y, 3 + b * 9, quente, alfa);
+      brilho(x, y, 1.2 + b * 1.6, [255, 255, 255], alfa * 0.8);
+    }
+    ctx.globalCompositeOperation = "source-over";
+  }
+  function desenharChuva(t) {
+    preparar();
+    const claro = clarear(cor, 0.55);
+    const ciclo = H + 120;
+    ctx.lineWidth = 1.1;
+    for (let i = 0; i < 80; i++) {
+      const [a, b, c, d] = SEM[i];
+      const comp = 14 + a * 24;
+      const y = ((t * (380 + b * 360) + c * ciclo) % ciclo) - 60;
+      const x = (((d * W + y * 0.2) % W) + W) % W;
+      ctx.strokeStyle = rgba(claro, 0.1 + 0.3 * a);
+      ctx.beginPath();
+      ctx.moveTo(x, y);
+      ctx.lineTo(x - comp * 0.2, y - comp);
+      ctx.stroke();
+    }
+    ctx.globalCompositeOperation = "source-over";
+  }
+  function desenharEstrelas(t) {
+    preparar();
+    const claro = clarear(cor, 0.7);
+    for (let i = 0; i < 90; i++) {
+      const [a, b, c, d] = SEM[i];
+      const x = a * W;
+      const y = b * H;
+      const r = 0.5 + c * 1.5;
+      const piscar = 0.3 + 0.7 * (0.5 + 0.5 * Math.sin(t * (0.6 + d * 1.6) + i * 7));
+      ctx.fillStyle = rgba(claro, piscar * (0.45 + 0.55 * c));
+      ctx.beginPath();
+      ctx.arc(x, y, r, 0, TAU);
+      ctx.fill();
+      if (c > 0.88) brilho(x, y, 10 + c * 8, cor, piscar * 0.45);
+    }
+    ctx.globalCompositeOperation = "source-over";
+  }
+  const mix = (a, b, k) => a.map((x, i) => x + (b[i] - x) * k);
+
+  // Aurora: cortinas de luz feitas de raios verticais finos. Cada raio é brilhante na base
+  // e some para cima; a altura e a força variam ao longo da largura e do tempo, então a
+  // cortina ondula e cintila. Três cortinas em tons próximos ao do tema, sobre uma névoa suave.
+  function desenharAurora(t) {
+    preparar();
+    const lado = Math.max(W, H);
+    const cores = [
+      cor,
+      mix(cor, [cor[2], cor[0], cor[1]], 0.16),
+      clarear(mix(cor, [cor[1], cor[2], cor[0]], 0.12), 0.12),
+    ];
+    brilho(W * (0.3 + 0.2 * Math.sin(t * 0.1)), H * 0.24, lado * 0.55, cores[0], 0.16);
+    brilho(W * (0.75 + 0.15 * Math.sin(t * 0.08 + 2)), H * 0.42, lado * 0.5, cores[1], 0.12);
+    const passo = 2;
+    const hh = H * 0.4; // altura máxima do raio, para cima da linha-base
+    const baixo = H * 0.03; // um pouco abaixo da linha-base (borda inferior suave)
+    const pb = hh / (hh + baixo);
+    cores.forEach((c, k) => {
+      const g = ctx.createLinearGradient(0, -hh, 0, baixo);
+      g.addColorStop(0, rgba(c, 0));
+      g.addColorStop(pb * 0.45, rgba(c, 0.1));
+      g.addColorStop(pb * 0.88, rgba(c, 0.42));
+      g.addColorStop(pb, rgba(clarear(c, 0.4), 0.75));
+      g.addColorStop(1, rgba(c, 0));
+      ctx.fillStyle = g;
+      for (let x = 0; x < W + passo; x += passo) {
+        const u = x / W;
+        const base =
+          H * (0.3 + 0.13 * k) +
+          H * 0.07 * Math.sin(TAU * u + t * 0.17 + k * 2.1) +
+          H * 0.035 * Math.sin(TAU * 2.7 * u - t * 0.26 + k * 1.3);
+        const raio = 0.5 + 0.5 * Math.sin(x * 0.035 + t * 0.55 + k * 2.7);
+        const cortina = 0.5 + 0.5 * Math.sin(TAU * 1.3 * u + t * 0.12 + k * 1.9);
+        const inten = Math.pow(raio * 0.6 + 0.4, 1.3) * (0.25 + 0.75 * cortina) * (0.9 + 0.1 * Math.sin(t * 0.9 + k));
+        const alt = 0.45 + 0.55 * (0.5 + 0.5 * Math.sin(x * 0.02 - t * 0.4 + k * 1.1));
+        ctx.globalAlpha = inten * 0.5; // raios largos que se sobrepõem: cortina contínua, sem listras
+        ctx.setTransform(dpr, 0, 0, dpr * alt, x * dpr, base * dpr);
+        ctx.fillRect(-passo, -hh, passo * 3, hh + baixo);
+      }
+    });
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.globalAlpha = 1;
+    ctx.globalCompositeOperation = "source-over";
+  }
+
+  // Brilho: luz radial que nasce na base e se espalha em todas as direções. Várias camadas
+  // de degradê radial com queda suave (sem faixas nem bordas), um núcleo claro no centro e
+  // dois focos laterais que derivam devagar. A luz respira em vez de piscar.
+  function luz(x, y, r, c, a, q) {
+    const g = ctx.createRadialGradient(x, y, 0, x, y, r);
+    for (let i = 0; i <= 12; i++) {
+      const d = i / 12;
+      g.addColorStop(d, rgba(c, a * Math.pow(1 - d, q)));
+    }
+    ctx.fillStyle = g;
+    ctx.fillRect(x - r, y - r, r * 2, r * 2);
+  }
+  function desenharBrilho(t) {
+    preparar();
+    const claro = clarear(cor, 0.55);
+    // a luz pulsa: vai de fraca a forte (e o raio acompanha um pouco)
+    const pulso = 0.5 + 0.5 * Math.sin(t * 0.9);
+    const forca = 0.35 + 0.65 * pulso;
+    const R = Math.max(H * 0.4, W * 0.7) * (0.88 + 0.18 * pulso);
+    const x = W * (0.5 + 0.05 * Math.sin(t * 0.15));
+    const y = H * (1.05 + 0.01 * Math.sin(t * 0.4));
+    luz(x, y, R * 1.15, cor, 0.5 * forca, 1.25);
+    luz(x, y, R * 0.75, cor, 0.5 * forca, 1.3);
+    luz(W * (0.15 + 0.15 * Math.sin(t * 0.21)), H * 1.0, R * 0.7, cor, 0.3 * forca, 1.5);
+    luz(W * (0.85 + 0.15 * Math.sin(t * 0.17 + 2)), H * 1.0, R * 0.7, clarear(cor, 0.25), 0.26 * forca, 1.5);
+    luz(x, y, R * 0.42, claro, 0.55 * forca, 1.4);
+    ctx.globalCompositeOperation = "source-over";
+  }
+  const escurecer = (c, k) => c.map((x) => x * k);
+
+  // Camadas: painéis escuros em "<" de canto bem arredondado, empilhados da esquerda para a
+  // direita. Cada painel nasce claro na borda esquerda e some no preto à direita; o seguinte
+  // cobre o anterior, então a borda de cada um aparece como um degradê suave. A cor do tema
+  // é puxada para um cinza azulado, bem escura.
+  function desenharCamadas(t) {
+    preparar();
+    ctx.globalCompositeOperation = "source-over";
+    const N = 4;
+    const slate = mix(cor, [120, 132, 150], 0.12); // quase a cor do tema, só um pouco dessaturada
+    const r = Math.max(W, H * 0.62) * 0.28;
+    const L = Math.max(W, H) * 2.2;
+    for (let k = 0; k < N; k++) {
+      const f = t * 0.16 + k * 1.4;
+      const vx = W * (-0.08 + 0.26 * k) + Math.sin(f) * W * 0.035;
+      const vy = H * (0.6 - 0.07 * k) + Math.sin(f * 0.8 + 1) * H * 0.02;
+      const su = 0.95 + 0.05 * Math.sin(f * 0.6); // inclinação do braço de cima
+      const ax = vx + L;
+      const ay = vy - L * su;
+      const bx = vx + L * 0.32;
+      const by = vy + L;
+      const contorno = () => {
+        ctx.beginPath();
+        ctx.moveTo(ax, ay);
+        ctx.arcTo(vx, vy, bx, by, r);
+        ctx.lineTo(bx, by);
+      };
+      contorno();
+      ctx.lineTo(vx + L * 2, by);
+      ctx.lineTo(vx + L * 2, ay);
+      ctx.closePath();
+      const g = ctx.createLinearGradient(vx, 0, vx + W * 0.6, 0);
+      g.addColorStop(0, rgba(escurecer(slate, 0.7), 0.97));
+      g.addColorStop(0.45, rgba(escurecer(slate, 0.3), 0.97));
+      g.addColorStop(1, rgba(escurecer(slate, 0.06), 0.97));
+      ctx.fillStyle = g;
+      ctx.fill();
+      // sombra no canto arredondado: um brilho leve perto do vértice
+      const h = ctx.createRadialGradient(vx + r * 0.5, vy, 0, vx + r * 0.5, vy, r * 1.7);
+      h.addColorStop(0, rgba(clarear(slate, 0.2), 0.12));
+      h.addColorStop(1, rgba(slate, 0));
+      ctx.fillStyle = h;
+      ctx.fill();
+      // fio de luz bem suave na borda
+      contorno();
+      ctx.lineWidth = 1.2;
+      ctx.strokeStyle = rgba(clarear(slate, 0.3), 0.22 + 0.04 * k);
+      ctx.stroke();
+    }
+  }
+
+  // Fluido: formas orgânicas escuras que deixam escapar a luz pela borda
+  function blob(cx, cy, R, t, seed) {
+    ctx.beginPath();
+    for (let i = 0; i <= 72; i++) {
+      const a = (i / 72) * TAU;
+      const r =
+        R *
+        (1 +
+          0.16 * Math.sin(2 * a + t * 0.25 + seed) +
+          0.1 * Math.sin(3 * a - t * 0.31 + seed * 2.3) +
+          0.05 * Math.sin(5 * a + t * 0.4 + seed * 4));
+      const x = cx + Math.cos(a) * r;
+      const y = cy + Math.sin(a) * r * 1.15;
+      if (i) ctx.lineTo(x, y);
+      else ctx.moveTo(x, y);
+    }
+    ctx.closePath();
+  }
+  function desenharFluido(t) {
+    preparar();
+    // luz atrás das formas
+    brilho(W * (0.55 + 0.1 * Math.sin(t * 0.2)), H * (0.4 + 0.05 * Math.sin(t * 0.17)), H * 0.5, cor, 0.55);
+    ctx.globalCompositeOperation = "source-over";
+    const formas = [
+      [W * (0.02 + 0.04 * Math.sin(t * 0.15)), H * 0.62, H * 0.4, 0],
+      [W * 1.0, H * (0.92 + 0.03 * Math.sin(t * 0.12)), H * 0.3, 2.4],
+    ];
+    formas.forEach(([cx, cy, R, seed]) => {
+      blob(cx, cy, R, t, seed);
+      const g = ctx.createRadialGradient(cx, cy - R * 0.4, R * 0.1, cx, cy, R * 1.2);
+      g.addColorStop(0, rgba(escurecer(cor, 0.04), 0.97));
+      g.addColorStop(0.7, rgba(escurecer(cor, 0.07), 0.97));
+      g.addColorStop(1, rgba(escurecer(cor, 0.3), 0.97));
+      ctx.fillStyle = g;
+      ctx.shadowColor = rgba(cor, 0.9);
+      ctx.shadowBlur = 38;
+      ctx.fill();
+      ctx.shadowBlur = 0;
+      ctx.lineWidth = 1.6;
+      ctx.strokeStyle = rgba(clarear(cor, 0.45), 0.55);
+      ctx.stroke();
+    });
+  }
+
+  // Fios: fitas de linhas finas torcidas, como um feixe de seda. A largura da fita muda com o
+  // giro (cos): quando o giro passa pelo "de lado", os fios se juntam num ponto de luz e depois
+  // se abrem de novo. Um corpo translúcido enche a fita, as bordas brilham e cada fio tem
+  // uma leve ondulação própria para não ficar rígido.
+  function fita(t, p) {
+    const claro = clarear(cor, 0.12); // fios na cor do tema, quase sem branco
+    const borda = clarear(cor, 0.4);
+    const PTS = 80;
+    const U = Math.min(W, H * 0.6); // unidade de tamanho: a fita não cresce junto com a altura
+    // quanto mais alta a tela, mais voltas: cada gomo fica com proporção parecida (largura ~ comprimento)
+    const giro = Math.max(1.1, (0.24 * H) / (U * p.larg));
+    const cx = [];
+    const cy = [];
+    const meia = [];
+    const cs = [];
+    const sn = [];
+    for (let i = 0; i <= PTS; i++) {
+      const u = i / PTS;
+      cx.push(W * (p.x + p.amp * Math.sin(TAU * 0.55 * u + t * p.vel + p.fase) + 0.05 * Math.sin(TAU * 1.6 * u - t * p.vel * 1.3 + p.fase)));
+      cy.push(H * (1.1 - 1.2 * u));
+      meia.push(U * p.larg * (0.55 + 0.45 * Math.sin(Math.PI * u)));
+      const th = TAU * giro * u + t * p.vel * 1.4 + p.fase;
+      cs.push(Math.cos(th));
+      sn.push(Math.sin(th));
+    }
+    const ponto = (i, s) => [
+      cx[i] + s * meia[i] * cs[i] + W * 0.012 * Math.sin(i * 0.14 + s * 4 + t * 0.5) * (1 - Math.abs(s) * 0.5),
+      cy[i] + s * meia[i] * 0.18 * sn[i],
+    ];
+    const fade = ctx.createLinearGradient(0, H, 0, 0);
+    fade.addColorStop(0, rgba(claro, 0));
+    fade.addColorStop(0.18, rgba(claro, 1));
+    fade.addColorStop(0.7, rgba(claro, 1));
+    fade.addColorStop(1, rgba(claro, 0));
+    // corpo translúcido entre as duas bordas
+    ctx.globalAlpha = p.alfa * 0.4;
+    ctx.beginPath();
+    for (let i = 0; i <= PTS; i++) {
+      const [x, y] = ponto(i, -1);
+      if (i) ctx.lineTo(x, y);
+      else ctx.moveTo(x, y);
+    }
+    for (let i = PTS; i >= 0; i--) {
+      const [x, y] = ponto(i, 1);
+      ctx.lineTo(x, y);
+    }
+    ctx.closePath();
+    ctx.fillStyle = fade;
+    ctx.fill();
+    // fios
+    ctx.strokeStyle = fade;
+    ctx.lineWidth = 1;
+    for (let l = 0; l < p.n; l++) {
+      const s = (l / (p.n - 1)) * 2 - 1;
+      ctx.globalAlpha = Math.min(1, p.alfa * 1.3 * (0.35 + 0.65 * (1 - Math.pow(Math.abs(s), 1.6))) * (l % 5 === 0 ? 1 : 0.8));
+      ctx.beginPath();
+      for (let i = 0; i <= PTS; i++) {
+        const [x, y] = ponto(i, s);
+        if (i) ctx.lineTo(x, y);
+        else ctx.moveTo(x, y);
+      }
+      ctx.stroke();
+    }
+    // bordas com um halo
+    ctx.strokeStyle = rgba(borda, 1);
+    [-1, 1].forEach((s) => {
+      ctx.beginPath();
+      for (let i = 0; i <= PTS; i++) {
+        const [x, y] = ponto(i, s);
+        if (i) ctx.lineTo(x, y);
+        else ctx.moveTo(x, y);
+      }
+      ctx.lineWidth = 5;
+      ctx.globalAlpha = p.alfa * 0.22;
+      ctx.stroke();
+      ctx.lineWidth = 1.1;
+      ctx.globalAlpha = p.alfa * 0.8;
+      ctx.stroke();
+    });
+    // pontos de luz onde os fios se juntam (fita de lado)
+    ctx.globalAlpha = 1;
+    for (let i = 1; i < PTS; i++) {
+      const a = Math.abs(cs[i]);
+      if (a < 0.22 && a <= Math.abs(cs[i - 1]) && a <= Math.abs(cs[i + 1])) {
+        brilho(cx[i], cy[i], meia[i] * 0.45 + 12, cor, p.alfa * 0.5 * (1 - a / 0.22));
+      }
+    }
+  }
+  function desenharFios(t) {
+    preparar();
+    fita(t, { x: 0.42, amp: 0.26, larg: 0.22, vel: -0.22, fase: 2.2, n: 28, alfa: 0.4 });
+    fita(t, { x: 0.5, amp: 0.2, larg: 0.36, vel: 0.28, fase: 0, n: 44, alfa: 0.75 });
+    ctx.globalAlpha = 1;
+    ctx.globalCompositeOperation = "source-over";
+  }
+
+
+  // ----- ruído suave (valor + interpolação) usado pela névoa -----
+  const hash2 = (x, y) => {
+    const v = Math.sin(x * 127.1 + y * 311.7) * 43758.5453;
+    return v - Math.floor(v);
+  };
+  function ruido2(x, y) {
+    const ix = Math.floor(x);
+    const iy = Math.floor(y);
+    const fx = x - ix;
+    const fy = y - iy;
+    const ux = fx * fx * (3 - 2 * fx);
+    const uy = fy * fy * (3 - 2 * fy);
+    const a = hash2(ix, iy);
+    const b = hash2(ix + 1, iy);
+    const c = hash2(ix, iy + 1);
+    const d = hash2(ix + 1, iy + 1);
+    return a + (b - a) * ux + (c - a) * uy + (a - b - c + d) * ux * uy;
+  }
+  const passo01 = (a, b, x) => {
+    const k = Math.min(1, Math.max(0, (x - a) / (b - a)));
+    return k * k * (3 - 2 * k);
+  };
+
+  // Névoa: ruído fractal calculado numa grade pequena e esticado para a tela inteira (o
+  // alisamento do navegador faz o resto). O campo é deformado por outro ruído, então a
+  // névoa se enrola e anda devagar, mais densa embaixo e rala em cima.
+  let nvCv = null;
+  let nvCtx = null;
+  let nvImg = null;
+  function desenharNevoa(t) {
+    preparar();
+    const cell = 8;
+    const gw = Math.max(8, Math.ceil(W / cell));
+    const gh = Math.max(8, Math.ceil(H / cell));
+    if (!nvCv) nvCv = document.createElement("canvas");
+    if (nvCv.width !== gw || nvCv.height !== gh) {
+      nvCv.width = gw;
+      nvCv.height = gh;
+      nvCtx = nvCv.getContext("2d");
+      nvImg = nvCtx.createImageData(gw, gh);
+    }
+    const d = nvImg.data;
+    const claro = clarear(cor, 0.12); // tom do tema, sem lavar para branco
+    const esc = Math.min(W, H) * 0.5;
+    let p = 0;
+    for (let j = 0; j < gh; j++) {
+      const py = (j * cell) / esc;
+      const baixo = 0.35 + 0.85 * Math.pow(j / gh, 1.3);
+      for (let i = 0; i < gw; i++) {
+        const px = (i * cell) / esc;
+        const q = ruido2(px * 0.7 - t * 0.035, py * 0.7 + t * 0.02);
+        const x = px + 1.5 * q + t * 0.03;
+        const y = py + 1.1 * q - t * 0.018;
+        const n = 0.5 * ruido2(x * 1.1, y * 1.1) + 0.3 * ruido2(x * 2.3 + 5.2, y * 2.3 + 1.7) + 0.2 * ruido2(x * 4.9 + 9.1, y * 4.9 + 3.3);
+        const dens = Math.pow(passo01(0.38, 0.76, n), 1.3) * baixo;
+        const k = Math.min(1, dens * 1.2);
+        d[p++] = cor[0] + (claro[0] - cor[0]) * k;
+        d[p++] = cor[1] + (claro[1] - cor[1]) * k;
+        d[p++] = cor[2] + (claro[2] - cor[2]) * k;
+        d[p++] = Math.min(255, dens * 235);
+      }
+    }
+    nvCtx.putImageData(nvImg, 0, 0);
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = "high";
+    ctx.drawImage(nvCv, 0, 0, gw, gh, 0, 0, gw * cell, gh * cell);
+    // um clarão bem suave na base para dar profundidade
+    brilho(W * 0.5, H * 1.02, Math.max(W, H) * 0.6, cor, 0.3);
+    ctx.globalCompositeOperation = "source-over";
+  }
+
+  // Relevo: curvas de nível (como mapa topográfico) sobre manchas de cor borradas. Um campo
+  // de altura feito de ondas senoidais deformadas é amostrado numa grade; o algoritmo
+  // "marching squares" acha onde cada nível cruza a grade e liga os pontos em linhas finas.
+  // Todos os níveis entram em dois caminhos só (comuns e de 5 em 5, mais fortes).
+  let rlCampo = null;
+  function desenharRelevo(t) {
+    preparar();
+    const outra = escurecer(cor, 0.55); // mesmo tom, mais escuro
+    ctx.globalCompositeOperation = "source-over";
+    ctx.fillStyle = "rgba(3,3,8,0.5)"; // fundo escuro por baixo das manchas
+    ctx.fillRect(0, 0, W, H);
+    ctx.globalCompositeOperation = "lighter";
+    const lado = Math.max(W, H);
+    // manchas de cor ao fundo (duas cores próximas, como o rosa e o azul da referência)
+    brilho(W * (0.15 + 0.1 * Math.sin(t * 0.07)), H * (0.8 + 0.06 * Math.sin(t * 0.09)), lado * 0.7, cor, 0.26);
+    brilho(W * (0.85 + 0.08 * Math.sin(t * 0.06 + 1)), H * (0.2 + 0.06 * Math.sin(t * 0.08 + 2)), lado * 0.7, outra, 0.3);
+    brilho(W * (0.5 + 0.15 * Math.sin(t * 0.05 + 3)), H * 0.5, lado * 0.5, mix(cor, outra, 0.5), 0.1);
+
+    const cs = 9;
+    const gw = Math.ceil(W / cs);
+    const gh = Math.ceil(H / cs);
+    const n1 = gw + 1;
+    if (!rlCampo || rlCampo.length !== n1 * (gh + 1)) rlCampo = new Float32Array(n1 * (gh + 1));
+    const u = Math.min(W, H) * 0.55;
+    for (let j = 0; j <= gh; j++) {
+      const py = (j * cs) / u;
+      for (let i = 0; i <= gw; i++) {
+        const px = (i * cs) / u;
+        rlCampo[j * n1 + i] =
+          0.9 * Math.sin(px * 1.7 + 1.4 * Math.sin(py * 1.3 + t * 0.07) + t * 0.06) +
+          0.7 * Math.sin(py * 2.1 - px * 0.9 + 1.7 * Math.sin(px * 1.1 - t * 0.05) + 2) +
+          0.4 * Math.sin((px + py) * 3.3 + 1.2 * Math.sin(px * 2.2 - t * 0.08) + t * 0.09);
+      }
+    }
+    const passo = 0.11;
+    const comum = new Path2D();
+    const forte = new Path2D();
+    for (let j = 0; j < gh; j++) {
+      for (let i = 0; i < gw; i++) {
+        const a0 = rlCampo[j * n1 + i];
+        const b0 = rlCampo[j * n1 + i + 1];
+        const c0 = rlCampo[(j + 1) * n1 + i + 1];
+        const d0 = rlCampo[(j + 1) * n1 + i];
+        const lo = Math.ceil(Math.min(a0, b0, c0, d0) / passo);
+        const hi = Math.floor(Math.max(a0, b0, c0, d0) / passo);
+        const x0 = i * cs;
+        const y0 = j * cs;
+        for (let k = lo; k <= hi; k++) {
+          const nv = k * passo;
+          const a = a0 - nv;
+          const b = b0 - nv;
+          const c = c0 - nv;
+          const d = d0 - nv;
+          const idx = (a > 0 ? 8 : 0) | (b > 0 ? 4 : 0) | (c > 0 ? 2 : 0) | (d > 0 ? 1 : 0);
+          if (idx === 0 || idx === 15) continue;
+          // pontos nas quatro arestas (só usados quando o nível cruza a aresta)
+          const topo = [x0 + (cs * a) / (a - b), y0];
+          const dir = [x0 + cs, y0 + (cs * b) / (b - c)];
+          const base = [x0 + (cs * d) / (d - c), y0 + cs];
+          const esq = [x0, y0 + (cs * a) / (a - d)];
+          let seg;
+          switch (idx) {
+            case 1: case 14: seg = [esq, base]; break;
+            case 2: case 13: seg = [base, dir]; break;
+            case 3: case 12: seg = [esq, dir]; break;
+            case 4: case 11: seg = [topo, dir]; break;
+            case 6: case 9: seg = [topo, base]; break;
+            case 7: case 8: seg = [topo, esq]; break;
+            case 5: seg = [topo, esq, base, dir]; break;
+            default: seg = [topo, dir, esq, base]; // 10
+          }
+          const alvo = k % 5 === 0 ? forte : comum;
+          for (let m = 0; m < seg.length; m += 2) {
+            alvo.moveTo(seg[m][0], seg[m][1]);
+            alvo.lineTo(seg[m + 1][0], seg[m + 1][1]);
+          }
+        }
+      }
+    }
+    const linha = clarear(cor, 0.08); // linhas na cor de destaque
+    ctx.lineWidth = 1;
+    ctx.strokeStyle = rgba(linha, 0.55);
+    ctx.stroke(comum);
+    ctx.lineWidth = 1.6;
+    ctx.strokeStyle = rgba(linha, 0.9);
+    ctx.stroke(forte);
+    ctx.globalCompositeOperation = "source-over";
+  }
+
+  const DESENHOS = { camadas: desenharCamadas, fluido: desenharFluido, fios: desenharFios, brilho: desenharBrilho, brasas: desenharBrasas, chuva: desenharChuva, estrelas: desenharEstrelas, aurora: desenharAurora, nevoa: desenharNevoa, relevo: desenharRelevo };
   function desenhar(t) {
+    (DESENHOS[document.documentElement.dataset.anim] || desenharOnda)(t);
+  }
+
+  function desenharOnda(t) {
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, W, H);
     ctx.globalCompositeOperation = "lighter";
@@ -3796,7 +4724,10 @@ carregarDados().then(renderMenu);
 
   /* ----- Ciclo ----- */
   const ativo = () =>
-    document.body.dataset.view !== "menu" && document.body.dataset.page === "1" && !document.hidden;
+    document.body.dataset.view !== "menu" &&
+    !document.hidden &&
+    document.documentElement.classList.contains("tema-onda") &&
+    !!canvasAtual();
 
   function quadro(agora) {
     if (!ativo()) {
@@ -3804,13 +4735,17 @@ carregarDados().then(renderMenu);
       return;
     }
     requestAnimationFrame(quadro);
+    selecionar(); // acompanha a página aberta
+    if (!cv) return;
     if (agora - ultimo < 33) return; // ~30 quadros por segundo bastam e poupam bateria
     ultimo = agora;
     if (quadros++ % 45 === 0) lerCor();
     desenhar((agora - t0) / 1000);
   }
   function iniciar() {
-    if (rodando || !ativo() || !medir()) return;
+    if (rodando || !ativo()) return;
+    selecionar();
+    if (!cv || !medir()) return;
     lerCor();
     if (reduzir) {
       desenhar(0); // movimento reduzido: um quadro parado
@@ -3824,12 +4759,18 @@ carregarDados().then(renderMenu);
     attributes: true,
     attributeFilter: ["data-page", "data-view"],
   });
+  new MutationObserver(iniciar).observe(document.documentElement, {
+    attributes: true,
+    attributeFilter: ["class", "data-anim"],
+  });
   document.addEventListener("visibilitychange", iniciar);
   if (window.ResizeObserver) {
-    new ResizeObserver(() => {
-      if (!medir()) return;
+    const ro = new ResizeObserver(() => {
+      selecionar();
+      if (!cv || !medir()) return;
       if (!rodando && ativo()) desenhar(reduzir ? 0 : (performance.now() - t0) / 1000);
-    }).observe(cv);
+    });
+    cvs.forEach((c) => ro.observe(c));
   }
   iniciar();
 })();

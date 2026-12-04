@@ -225,7 +225,10 @@
       }
 
       /* ---------- Onda na base da página Status (desenhada em canvas, ver script.js seção 15) ---------- */
-      #status .onda {
+      html:not(.tema-onda) .page-fx .onda {
+        display: none; /* a onda é um tema: só aparece quando escolhida em Tema > Fundo */
+      }
+      .page-fx .onda {
         position: absolute;
         left: 0;
         right: 0;
@@ -249,6 +252,14 @@
           #000 80%,
           transparent 100%
         );
+      }
+
+      /* Outros temas animados ocupam a página inteira, sem o esmaecido da onda */
+      html.anim-cheio .page-fx .onda {
+        top: 0;
+        height: 100%;
+        -webkit-mask-image: none;
+        mask-image: none;
       }
 
       /* Desempenho: animações infinitas só rodam na página visível */
@@ -1151,6 +1162,65 @@
         width: 46%;
         height: 46%;
       }
+
+      /* Imagens do vínculo: fundo preenche o círculo, ícone fica no centro */
+      .para-fundo {
+        position: absolute;
+        inset: 0;
+        width: 100%;
+        height: 100%;
+        border-radius: 50%;
+        object-fit: cover;
+        user-select: none;
+        pointer-events: none;
+        transition:
+          filter 0.3s,
+          opacity 0.3s;
+        /* bloqueado: fundo escuro */
+        filter: grayscale(1) brightness(0.28);
+      }
+      .para-icone {
+        position: relative;
+        z-index: 1;
+        display: block;
+        width: 92%; /* tamanho do ícone dentro do círculo */
+        height: 92%;
+        overflow: hidden; /* esconde a imagem original deslocada (truque da cor) */
+        pointer-events: none;
+      }
+      .para-icone img {
+        display: block;
+        width: 100%;
+        height: 100%;
+        object-fit: contain;
+        user-select: none;
+        /* bloqueado: ícone na cor de destaque (a sombra colorida é a que aparece) */
+        transform: translateX(-1000px);
+        filter: drop-shadow(1000px 0 0 var(--c));
+      }
+      .para-circle svg {
+        color: var(--c); /* ícone SVG reserva: mesma regra */
+      }
+      /* vinculado: fundo claro na cor de destaque, ícone preto */
+      .para.bound .para-fundo,
+      .para-big.bound .para-fundo {
+        /* textura do fundo por cima da cor (0 = só a cor lisa, 1 = textura forte) */
+        opacity: 0.45;
+        filter: grayscale(1) contrast(1.4);
+        mix-blend-mode: multiply;
+      }
+      .para.bound .para-icone img,
+      .para-big.bound .para-icone img {
+        transform: none;
+        filter: brightness(0); /* vinculado: ícone preto */
+      }
+      .para.bound .para-circle svg,
+      .para-big.bound svg {
+        color: #000;
+      }
+      .para.bound .para-circle .para-tag svg {
+        color: var(--c); /* o check do selo mantém a cor de destaque */
+      }
       .para:active .para-circle {
         transform: scale(0.94);
       }
@@ -1168,15 +1238,17 @@
       }
       .para.bound .para-circle {
         color: #0b0b10;
-        background: var(--c);
+        /* cor de destaque cheia, com centro mais vivo e borda mais funda = contraste */
+        background: radial-gradient(circle at 50% 38%, var(--c) 0%, color-mix(in srgb, var(--c) 60%, #000) 100%);
         border: 1.5px solid var(--c);
-        filter: saturate(1.35) brightness(1.08);
+        filter: saturate(1.3) contrast(1.2);
         box-shadow: 0 0 24px -2px color-mix(in srgb, var(--c) 80%, transparent);
       }
       .para.bound .para-name {
         color: var(--c);
       }
       .para-tag {
+        z-index: 2;
         position: absolute;
         right: -2px;
         bottom: -2px;
@@ -1230,19 +1302,30 @@
         padding-top: 14px;
       }
       .para-hero .para-big {
-        width: 92px;
-        height: 92px;
+        width: 168px;
+        height: 168px;
         border-radius: 50%;
         display: grid;
         place-items: center;
         color: var(--c);
-        background: color-mix(in srgb, var(--c) 18%, transparent);
+        background: #0b0b10; /* bloqueado: fundo escuro */
         border: 1.5px solid var(--c);
         box-shadow: 0 0 34px -4px color-mix(in srgb, var(--c) 70%, transparent);
+        position: relative;
+        overflow: hidden;
+        transition: background 0.3s;
+      }
+      .para-hero .para-big.bound {
+        background: radial-gradient(circle at 50% 38%, var(--c) 0%, color-mix(in srgb, var(--c) 60%, #000) 100%);
+        filter: saturate(1.3) contrast(1.2);
       }
       .para-hero .para-big svg {
-        width: 44px;
-        height: 44px;
+        width: 52%;
+        height: 52%;
+      }
+      .para-hero .para-big .para-icone {
+        width: 96%; /* ícone bem grande no popup */
+        height: 96%;
       }
       .sheet .para-hero h2 {
         margin: 0;
@@ -3985,34 +4068,268 @@
       .theme-del:hover {
         background: color-mix(in srgb, #ff6b6b 22%, #14141c);
       }
-      .theme-custom-row {
-        display: grid;
-        grid-template-columns: 1fr 1fr;
-        gap: 12px;
+      .theme-grid[hidden] {
+        display: none;
       }
-      .theme-custom-row .theme-custom {
-        flex-direction: column;
-        align-items: flex-start;
-        gap: 8px;
+      /* Abas dos grupos de cores */
+      .theme-tabs {
+        display: flex;
+        gap: 6px;
+        margin: 0 0 14px;
+        overflow-x: auto;
+        scrollbar-width: none;
       }
-      .theme-custom-row .theme-custom input {
-        width: 100%;
+      .theme-tabs::-webkit-scrollbar {
+        display: none;
       }
-      .theme-custom {
+      .theme-tab {
+        all: unset;
+        box-sizing: border-box;
+        flex: 0 0 auto;
+        padding: 7px 13px;
+        border-radius: 999px;
+        font-size: 12px;
+        font-weight: 700;
+        color: var(--muted);
+        background: var(--card);
+        border: 1px solid var(--border);
+        cursor: pointer;
+        -webkit-tap-highlight-color: transparent;
+        transition: color 0.2s, border-color 0.2s, background 0.2s;
+      }
+      .theme-tab.active {
+        color: var(--c);
+        border-color: var(--c);
+        background: color-mix(in srgb, var(--c) 14%, var(--card));
+      }
+      .theme-tab:focus-visible {
+        outline: 2px solid var(--c);
+        outline-offset: 2px;
+      }
+      /* Editor personalizado: o próprio círculo dividido; cada metade abre o seletor de cor */
+      .theme-editor {
         display: flex;
         align-items: center;
-        justify-content: space-between;
-        gap: 12px;
-        font-size: 13px;
+        gap: 18px;
+        padding: 14px;
+        border-radius: 16px;
+        background: var(--card);
+        border: 1px solid var(--border);
+      }
+      .theme-editor[hidden] {
+        display: none;
+      }
+      .theme-split {
+        position: relative;
+        flex: 0 0 auto;
+        width: 96px;
+        height: 96px;
+        border-radius: 50%;
+        overflow: hidden;
+        background: linear-gradient(
+          135deg,
+          var(--sw) calc(50% - 0.5px),
+          var(--sw2) calc(50% + 0.5px)
+        );
+        box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.12), 0 0 18px -4px var(--sw);
+      }
+      .theme-split .half {
+        position: absolute;
+        inset: 0;
+        cursor: pointer;
+      }
+      .theme-split .half.a {
+        clip-path: polygon(0 0, 100% 0, 0 100%);
+      }
+      .theme-split .half.b {
+        clip-path: polygon(100% 0, 100% 100%, 0 100%);
+      }
+      .theme-split .half input {
+        position: absolute;
+        inset: 0;
+        width: 100%;
+        height: 100%;
+        opacity: 0;
+        cursor: pointer;
+        border: 0;
+        padding: 0;
+      }
+      .theme-editor-info {
+        min-width: 0;
+      }
+      .theme-editor-info .theme-label {
+        margin: 0 0 6px;
+      }
+      .theme-editor-info p {
+        margin: 0 0 8px;
+        font-size: 12px;
+        line-height: 1.45;
         color: var(--muted);
       }
-      .theme-custom input {
-        flex: 0 0 auto;
-        width: 64px;
-        height: 40px;
-        padding: 3px;
-        border-radius: 12px;
-        border: 1px solid var(--border);
-        background: var(--card);
+      .theme-editor-fechar {
+        all: unset;
+        font-size: 12px;
+        font-weight: 700;
+        color: var(--c);
         cursor: pointer;
+      }
+
+
+      /* ---------- Fundo do tema ---------- */
+      /* Camada atrás da luz do tema, em todas as páginas; escurecida para o texto continuar legível */
+      .fx-fundo {
+        position: absolute;
+        inset: 0;
+        opacity: 0;
+        transition: opacity 0.5s ease;
+        background:
+          linear-gradient(rgba(5, 5, 10, 0.5), rgba(5, 5, 10, 0.78)),
+          var(--fundo-img, none) center / cover no-repeat;
+      }
+      html.tem-fundo .fx-fundo {
+        opacity: 1;
+      }
+
+      /* Faixa de cards que desliza para o lado, no topo do popup de tema */
+      .fundo-scroll {
+        display: flex;
+        gap: 10px;
+        margin: 0 -22px 18px;
+        padding: 4px 22px 10px;
+        overflow-x: auto;
+        overflow-y: hidden;
+        scroll-snap-type: x proximity;
+        scroll-padding: 0 22px;
+        scrollbar-width: none;
+        overscroll-behavior-x: contain;
+        -webkit-overflow-scrolling: touch;
+      }
+      .fundo-scroll::-webkit-scrollbar {
+        display: none;
+      }
+      .fundo-card {
+        all: unset;
+        box-sizing: border-box;
+        position: relative;
+        flex: 0 0 112px;
+        height: 150px;
+        display: grid;
+        place-items: center;
+        border-radius: 16px;
+        overflow: hidden;
+        scroll-snap-align: start;
+        cursor: pointer;
+        color: var(--muted);
+        background: #0b0b10;
+        border: 1.5px solid var(--border);
+        -webkit-tap-highlight-color: transparent;
+        transition:
+          transform 0.15s ease,
+          border-color 0.2s,
+          box-shadow 0.2s;
+      }
+      .fundo-card[hidden] {
+        display: none;
+      }
+      .fundo-card:active {
+        transform: scale(0.96);
+      }
+      .fundo-card:focus-visible {
+        outline: 2px solid var(--fc, var(--c));
+        outline-offset: 2px;
+      }
+      .fundo-card img {
+        position: absolute;
+        inset: 0;
+        width: 100%;
+        height: 100%;
+        object-fit: cover;
+        user-select: none;
+      }
+      .fundo-card > svg {
+        width: 30px;
+        height: 30px;
+        margin-bottom: 18px;
+      }
+      .fundo-card > svg.fundo-onda-prev {
+        position: absolute;
+        inset: 0;
+        width: 100%;
+        height: 100%;
+        margin: 0;
+        color: var(--fc);
+        filter: drop-shadow(0 0 4px var(--fc));
+      }
+      .fundo-card:has(.fundo-onda-prev) {
+        background: linear-gradient(160deg, #0b0b10, color-mix(in srgb, var(--fc) 18%, #0b0b10));
+      }
+      .fundo-cor {
+        position: absolute;
+        top: 9px;
+        left: 9px;
+        z-index: 2;
+        width: 16px;
+        height: 16px;
+        border-radius: 50%;
+        background: var(--fc);
+        border: 2px solid rgba(255, 255, 255, 0.9);
+        box-shadow: 0 0 10px 1px color-mix(in srgb, var(--fc) 80%, transparent), 0 1px 4px rgba(0, 0, 0, 0.5);
+        pointer-events: none;
+      }
+      /* Arrastar com o mouse: sem encaixe nem seleção durante o movimento */
+      .fundo-scroll {
+        cursor: grab;
+      }
+      .fundo-scroll.arrastando {
+        cursor: grabbing;
+        scroll-snap-type: none;
+        user-select: none;
+      }
+      .fundo-scroll.arrastando .fundo-card {
+        cursor: grabbing;
+      }
+      .fundo-card.tracejado {
+        border-style: dashed;
+      }
+      .fundo-nome {
+        position: absolute;
+        left: 0;
+        right: 0;
+        bottom: 0;
+        padding: 26px 8px 9px;
+        font-size: 12px;
+        font-weight: 700;
+        text-align: center;
+        color: #fff;
+        background: linear-gradient(transparent, rgba(0, 0, 0, 0.88));
+      }
+      .fundo-card.vazio .fundo-nome {
+        background: none;
+        color: var(--muted);
+      }
+      .fundo-ck {
+        position: absolute;
+        top: 8px;
+        right: 8px;
+        width: 22px;
+        height: 22px;
+        display: none;
+        place-items: center;
+        border-radius: 50%;
+        background: #0b0b10;
+        color: var(--fc, var(--c));
+        border: 1px solid var(--fc, var(--c));
+      }
+      .fundo-ck svg {
+        width: 13px;
+        height: 13px;
+      }
+      .fundo-card.active {
+        border-color: var(--fc, var(--c));
+        box-shadow:
+          0 0 0 1px var(--fc, var(--c)),
+          0 0 20px -4px var(--fc, var(--c));
+      }
+      .fundo-card.active .fundo-ck {
+        display: grid;
       }
