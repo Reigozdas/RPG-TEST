@@ -1,0 +1,288 @@
+<!doctype html>
+<html lang="pt-BR">
+
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <title>Ficha de RPG</title>
+  <link rel="stylesheet" href="style.css" />
+  <link rel="stylesheet" href="habilidades.css" />
+</head>
+
+<body data-page="perfil" data-view="menu">
+  <!-- Aba inicial: menu de fichas -->
+  <section class="menu" id="menu" aria-label="Fichas">
+    <div class="page-fx">
+      <div class="fx">
+        <div class="tint"></div>
+        <div class="glow"></div>
+      </div>
+    </div>
+    <div class="page-scroll">
+      <div class="menu-inner">
+        <div class="menu-top">
+          <header class="page-header">
+            <small>Ficha de RPG</small>
+            <h1>Fichas</h1>
+          </header>
+          <button class="menu-export" id="menuExportAll" type="button" hidden>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"
+              stroke-linejoin="round" aria-hidden="true">
+              <path d="M12 4v11M7.5 10.5 12 15l4.5-4.5M5 19h14" />
+            </svg>
+            Exportar todas
+          </button>
+        </div>
+        <p class="menu-hint" id="menuHint" hidden>Nenhuma ficha ainda. Crie uma nova ou importe um arquivo .json.</p>
+        <div class="menu-grid" id="menuGrid"></div>
+      </div>
+    </div>
+  </section>
+  <input type="file" id="fichaFile" accept=".json,application/json" multiple hidden />
+  <main class="pager" id="pager">
+
+
+
+  </main>
+
+  <nav class="nav" id="nav">
+    <button class="nav-menu" id="navMenu" type="button" aria-label="Menu de fichas" title="Voltar às fichas">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"
+        stroke-linejoin="round" aria-hidden="true">
+        <rect x="4" y="4" width="6.5" height="6.5" rx="1.6" />
+        <rect x="13.5" y="4" width="6.5" height="6.5" rx="1.6" />
+        <rect x="4" y="13.5" width="6.5" height="6.5" rx="1.6" />
+        <rect x="13.5" y="13.5" width="6.5" height="6.5" rx="1.6" />
+      </svg>
+    </button>
+  </nav>
+
+  <!-- Popup de edição das barras -->
+  <div class="modal" id="modal">
+    <div class="sheet" id="sheet">
+      <h2 id="modalTitle"></h2>
+      <div class="field" id="curField">
+        <label id="curLabel">Valor atual</label>
+        <div class="stepper">
+          <button type="button" data-act="cur-" aria-label="Diminuir valor atual">
+            −
+          </button>
+          <input type="number" inputmode="numeric" id="curInput" />
+          <button type="button" data-act="cur+" aria-label="Aumentar valor atual">
+            +
+          </button>
+        </div>
+      </div>
+      <div class="field" id="maxField">
+        <label>Valor máximo</label>
+        <div class="stepper">
+          <button type="button" data-act="max-" aria-label="Diminuir valor máximo">
+            −
+          </button>
+          <input type="number" inputmode="numeric" id="maxInput" />
+          <button type="button" data-act="max+" aria-label="Aumentar valor máximo">
+            +
+          </button>
+        </div>
+      </div>
+      <!-- Campos das perícias -->
+      <div class="dice-fields" id="diceFields" style="display: none">
+        <div class="dice-preview roll" id="dicePreview"></div>
+        <div class="field" id="qtdField">
+          <label>Quantidade de dados</label>
+          <div class="stepper">
+            <button type="button" data-dact="qtd-" aria-label="Diminuir quantidade">
+              −
+            </button>
+            <input type="number" inputmode="numeric" id="qtdInput" />
+            <button type="button" data-dact="qtd+" aria-label="Aumentar quantidade">
+              +
+            </button>
+          </div>
+        </div>
+        <div class="field">
+          <label>Dado</label>
+          <div class="dice-picker" id="dicePicker"></div>
+        </div>
+        <div class="field">
+          <label>Bônus</label>
+          <div class="stepper">
+            <button type="button" data-dact="bonus-" aria-label="Diminuir bônus">
+              −
+            </button>
+            <input type="number" inputmode="numeric" id="bonusInput" />
+            <button type="button" data-dact="bonus+" aria-label="Aumentar bônus">
+              +
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Popup do vínculo social (desktop) -->
+  <div class="modal" id="socialModal">
+    <div class="sheet">
+      <button class="icon-del" id="socialRemove" type="button" aria-label="Remover vínculo"
+        title="Remover vínculo"></button>
+      <div class="para-hero">
+        <div class="social-big" id="socialBig"></div>
+        <h2 id="socialTitle"></h2>
+        <span class="para-point" id="socialStage"></span>
+      </div>
+      <div class="hearts-big" id="socialHearts"></div>
+    </div>
+  </div>
+
+  <!-- Confirmação de exclusão -->
+  <div class="modal" id="confirmModal" style="--c: #ff6b6b">
+    <div class="sheet">
+      <h2 id="confirmTitle">Remover vínculo</h2>
+      <p class="confirm-text" id="confirmText"></p>
+      <div class="confirm-row">
+        <button class="close-btn neutral" id="confirmNo" type="button">Cancelar</button>
+        <button class="close-btn" id="confirmYes" type="button">Remover</button>
+      </div>
+    </div>
+  </div>
+  <div class="toast" id="toast"></div>
+
+  <!-- Recorte da imagem do personagem (sempre quadrado) -->
+  <div class="modal centro" id="cropModal" role="dialog" aria-modal="true" aria-label="Recortar imagem">
+    <div class="sheet crop-sheet" style="--c: var(--perfil-primary)">
+      <h2>Recortar imagem</h2>
+      <div class="crop-area" id="cropArea">
+        <img id="cropImg" alt="" draggable="false" />
+      </div>
+      <input class="crop-zoom" id="cropZoom" type="range" min="0" max="1000" value="0" aria-label="Zoom" />
+      <p class="crop-dica">Arraste para mover e use o controle (ou a pinça) para dar zoom. O quadrado é a parte que aparece na ficha.</p>
+      <button class="close-btn ghost crop-trocar" id="cropTrocar" type="button">Trocar imagem</button>
+      <div class="confirm-row">
+        <button class="close-btn neutral" id="cropCancelar" type="button">Cancelar</button>
+        <button class="close-btn" id="cropAplicar" type="button">Aplicar</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Seletor de atributo / perícia (Rolagens) -->
+  <div class="modal" id="pickModal">
+    <div class="sheet" id="pickSheet" style="--c: var(--rolagens-primary)">
+      <h2 id="pickTitle"></h2>
+      <div class="pick-list" id="pickList"></div>
+    </div>
+  </div>
+
+  <!-- Estado de um membro do corpo (Status) -->
+  <div class="modal" id="corpoModal">
+    <div class="sheet" style="--c: var(--status-primary)">
+      <h2 id="corpoTitle"></h2>
+      <div class="pick-list" id="corpoOpts"></div>
+    </div>
+  </div>
+
+  <!-- Item de um membro do corpo (Status): inventário e valores -->
+  <div class="modal" id="itemModal">
+    <div class="sheet" style="--c: var(--inventario-primary)">
+      <h2 id="itemTitle"></h2>
+      <div id="itemBody"></div>
+    </div>
+  </div>
+  <input type="file" id="itemFile" accept=".json,application/json" multiple hidden />
+
+  <!-- Bônus das rolagens -->
+  <div class="modal" id="bonusModal">
+    <div class="sheet" style="--c: var(--rolagens-primary)">
+      <h2>Bônus da rolagem</h2>
+      <div class="field">
+        <div class="stepper">
+          <button type="button" data-bact="-" aria-label="Diminuir bônus">−</button>
+          <input type="number" inputmode="numeric" id="bonusRollInput" />
+          <button type="button" data-bact="+" aria-label="Aumentar bônus">+</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Dado customizado (Rolagens) -->
+  <div class="modal" id="customModal">
+    <div class="sheet" style="--c: var(--rolagens-primary)">
+      <h2>Dado customizado</h2>
+      <div class="field">
+        <label for="customFacesInput">Valor do dado</label>
+        <div class="stepper">
+          <button type="button" data-cact="-" aria-label="Diminuir valor do dado">−</button>
+          <input type="number" inputmode="numeric" id="customFacesInput" min="2" max="1000" />
+          <button type="button" data-cact="+" aria-label="Aumentar valor do dado">+</button>
+        </div>
+      </div>
+      <div class="custom-lista" id="customList" aria-label="Dados customizados adicionados (tocar para remover)"></div>
+      <button class="close-btn" id="customAdd" type="button">Adicionar</button>
+    </div>
+  </div>
+
+  <!-- Popup dos vínculos paranormais -->
+  <div class="modal" id="paraModal">
+    <div class="sheet">
+      <div class="para-hero">
+        <div class="para-big" id="paraBig"></div>
+        <h2 id="paraTitle"></h2>
+        <span class="para-point" id="paraPoint"></span>
+      </div>
+      <p class="para-desc" id="paraDesc" style="margin-top: 16px"></p>
+      <button class="close-btn" id="paraBind" type="button">Vincular</button>
+    </div>
+  </div>
+
+  <!-- Opções da ficha: cor do tema -->
+  <div class="modal" id="themeModal">
+    <div class="sheet" style="--c: var(--perfil-primary)">
+      <h2>Tema</h2>
+      <div class="theme-label">Fundo</div>
+      <div class="fundo-scroll" id="fundoScroll"></div>
+      <input type="file" id="fundoFile" accept="image/*" hidden />
+      <div class="theme-tabs" id="themeTabs" role="tablist" aria-label="Grupos de cores">
+        <button class="theme-tab active" type="button" role="tab" data-aba="temas">Temas</button>
+        <button class="theme-tab" type="button" role="tab" data-aba="alt">Alternativos</button>
+        <button class="theme-tab" type="button" role="tab" data-aba="salvos">Meus presets</button>
+      </div>
+      <div class="theme-grid" id="themeGrid"></div>
+      <div class="theme-grid" id="themeGridAlt" hidden></div>
+      <div class="theme-grid" id="themeGridSalvos" hidden></div>
+    </div>
+  </div>
+
+  <!-- Popup do tema personalizado: abre ao tocar de novo na cor já escolhida -->
+  <div class="modal centro" id="themeEditor" role="dialog" aria-modal="true" aria-label="Tema personalizado">
+    <div class="sheet tp-sheet" style="--c: var(--perfil-primary)">
+      <h2>Personalizado</h2>
+      <div class="tp-tela" id="tpTela" aria-hidden="true"></div>
+      <div class="tp-pontos" id="tpPontos" role="group" aria-label="Página da prévia"></div>
+      <div class="tp-cores">
+        <label class="tp-cor" title="Cor de destaque">
+          <input type="color" id="themeCustom" value="#8b5cf6" aria-label="Cor de destaque" />
+          <i class="tp-bolinha" id="themeDotA"></i>
+          <span><b>Destaque</b><em id="themeHexA">#8B5CF6</em></span>
+        </label>
+        <label class="tp-cor" title="Cor de apoio (escura)">
+          <input type="color" id="themeCustom2" value="#2a1f4d" aria-label="Cor de apoio" />
+          <i class="tp-bolinha" id="themeDotB"></i>
+          <span><b>Apoio</b><em id="themeHexB">#2A1F4D</em></span>
+        </label>
+      </div>
+      <button class="close-btn" id="themeEditorFechar" type="button">Concluir</button>
+    </div>
+  </div>
+
+  <script src="paginas.js"></script>
+  <!-- Páginas: a ordem das abas é o número no nome do arquivo -->
+  <script src="paginas/1-perfil.js"></script>
+  <script src="paginas/2-status.js"></script>
+  <script src="paginas/3-habilidades.js"></script>
+  <script src="paginas/4-rolagens.js"></script>
+  <script src="paginas/5-bestiario.js"></script>
+
+  <script>montarPaginas();</script>
+  <script src="script.js"></script>
+</body>
+
+</html>
